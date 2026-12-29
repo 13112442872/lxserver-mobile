@@ -20,6 +20,9 @@ jobs:
           flutter-version: '3.47.9'
           channel: stable
       - run: flutter pub get --enforce-lockfile
+      # Release Gradle excludes integration_test; keep it out of the generated registrant too.
+      - name: Exclude test-only plugin in temporary runner checkout
+        run: flutter pub remove integration_test
       - name: Build ARM64 release
         run: flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }} --no-pub
       - name: Check APK signature and ABI
