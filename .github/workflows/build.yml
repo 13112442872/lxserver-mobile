@@ -63,7 +63,8 @@ jobs:
           apk=LXServer-Mobile-arm64.apk
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$tools/apksigner" verify --print-certs "$apk" | tee cert.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 23d9b937519e3987c689c1914d50edd48cf07439cae8ac3eca373762f25d4474' cert.txt
+          actual=$(perl -ne 'print "$1\n" if /certificate SHA-256 digest: ([a-f0-9]{64})$/' cert.txt | sort -u)
+          test "$actual" = '23d9b937519e3987c689c1914d50edd48cf07439cae8ac3eca373762f25d4474'
           unzip -t "$apk" 'lib/arm64-v8a/libapp.so'
           sha256sum "$apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
