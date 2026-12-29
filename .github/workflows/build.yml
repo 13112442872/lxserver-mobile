@@ -25,15 +25,48 @@ jobs:
         run: flutter pub remove integration_test
       - name: Build ARM64 release
         run: flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }} --no-pub
-      - name: Check APK signature and ABI
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: intermediate-do-not-install
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  sign:
+    needs: apk
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Fresh runner: no source checkout or Gradle processes with access to signing secrets.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: intermediate-do-not-install
+          path: input
+      - name: Sign with fixed release key
+        env:
+          STORE_B64: ${{ secrets.LX_KEYSTORE_B64 }}
+          STORE_PASS: ${{ secrets.LX_STORE_PASSWORD }}
         run: |
-          apk=build/app/outputs/flutter-apk/app-release.apk
+          set -eu
+          umask 077
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$tools/apksigner" verify --print-certs "$apk"
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$STORE_B64" | base64 --decode > "$key"
+          unset STORE_B64
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias lxserver \
+            --ks-pass env:STORE_PASS --key-pass env:STORE_PASS --v4-signing-enabled false \
+            --out LXServer-Mobile-arm64.apk input/app-release.apk
+      - name: Require expected signer and ARM64
+        run: |
+          apk=LXServer-Mobile-arm64.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk" | tee cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 23d9b937519e3987c689c1914d50edd48cf07439cae8ac3eca373762f25d4474' cert.txt
           unzip -t "$apk" 'lib/arm64-v8a/libapp.so'
-          cp "$apk" LXServer-Mobile-arm64.apk
-          sha256sum LXServer-Mobile-arm64.apk
-      - uses: actions/upload-artifact@v4
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: LXServer-Mobile-arm64
           path: LXServer-Mobile-arm64.apk
