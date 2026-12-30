@@ -91,10 +91,13 @@ class _EntityDetailScreenState extends State<EntityDetailScreen>
     super.initState();
     d.addListener(rememberView);
     if (!d.restoredSnapshot) d.load().then((_) => revalidateView());
-    c.refreshServerFiles();
     c.addListener(_sessionChanged);
-    // Refresh favorite state when arriving directly from a search result.
-    if (!c.library.hasSnapshot) c.library.load(d.session);
+    // The search route still listens to these shared models while we mount.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || c.session != d.session) return;
+      c.refreshServerFiles();
+      if (!c.library.hasSnapshot) c.library.load(d.session);
+    });
   }
 
   void _sessionChanged() {

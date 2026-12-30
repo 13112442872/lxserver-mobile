@@ -136,6 +136,7 @@ browse_session_test 覆盖原生非连续页与第 3 页恢复、位置/账号�
 | 全局默认音质 | SessionStore：lx.preferredQuality | 本机设置；个人中心单独修改，歌曲偏好重置不影响 |
 | 播放模式 | SessionStore：lx.playbackMode | 本机设置；播放器单独修改 |
 | 连续/分页及每页数量 | SessionStore：lx.listMode、lx.collectionPageSize | 本机设置；个人中心“列表浏览”修改 |
+| 聚合主平台顺序 | SessionStore：lx.platformSelection.priority | 本机设置，独立于音质重置；歌手、专辑来源选择另存在账号浏览快照中 |
 | 搜索/歌单平台选择 | SessionStore：lx.platformSelection | 两页分别记住本机选择；切换页签不重置 |
 | 音频缓存容量 | lx_audio/index.json：cacheLimitMb | 本机应用级；缓存设置修改，清理文件不重置容量 |
 | 浏览缓存容量 | SessionStore：lx.browseLimitMb | 本机设置；缓存设置修改，清理浏览缓存不重置容量 |

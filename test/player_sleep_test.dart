@@ -25,6 +25,23 @@ final _songs = [
 class _Api extends LxApi {
   final waiting = <Song, Completer<void>>{};
   final requested = <Song>[];
+  final platforms = <MusicSource>[];
+  @override
+  Future<PlaybackResource> resolveMember(
+    Session session,
+    Song member,
+    String quality,
+    List<String> excluded,
+  ) async {
+    platforms.add(member.source);
+    return PlaybackResource(
+      Uri.parse('https://fixture.test/audio'),
+      quality,
+      quality,
+      audioPlatform: member.source,
+    );
+  }
+
   @override
   Future<Map<String, dynamic>> lyrics(Session s, Song song) async => {};
   @override
@@ -43,6 +60,8 @@ class _Api extends LxApi {
   }
 }
 
+class _BrokenStream extends Fake implements PlayerException {}
+
 class _Decoder extends Fake implements AudioPlayer {
   final states = StreamController<PlayerState>.broadcast();
   final ready = Completer<void>();
@@ -57,7 +76,8 @@ class _Decoder extends Fake implements AudioPlayer {
   @override
   Stream<Duration?> get durationStream => const Stream.empty();
   @override
-  Stream<PlayerException> get errorStream => const Stream.empty();
+  Stream<PlayerException> get errorStream => errors.stream;
+  final errors = StreamController<PlayerException>.broadcast();
   @override
   ProcessingState get processingState => ProcessingState.ready;
   @override
@@ -74,6 +94,7 @@ class _Decoder extends Fake implements AudioPlayer {
   Future<void> stop() async {}
   @override
   Future<void> dispose() async {
+    await errors.close();
     await states.close();
   }
 
@@ -129,6 +150,41 @@ void main() {
     expect(nextLocalTime(now, 0, 5), DateTime(2027, 1, 1, 0, 5));
   });
 
+  test('手选平台不改队列；播放下一首再返回使用默认平台', () async {
+    final item = _songs[0].withAlternates([
+      Song({'songmid': 'txA', 'name': 'a'}, MusicSource.tx),
+    ]);
+    await player.play(
+      _session,
+      item.preferSource(MusicSource.tx),
+      queueEntry: item,
+      songs: [item, _songs[1]],
+    );
+    expect(player.current?.source, MusicSource.tx);
+    expect(player.queue.first.source, MusicSource.wy);
+    await player.next();
+    await player.previous();
+    expect(player.current?.source, MusicSource.wy);
+  });
+
+  test('断流保留进度切换到备用平台；暂停后迟到的错误不自动播放', () async {
+    final item = _songs.first.withAlternates([
+      Song({'name': 'a', 'songmid': '2'}, MusicSource.tx),
+    ]);
+    await player.play(_session, item, songs: [item]);
+    player.position = const Duration(seconds: 23);
+    decoders.first.errors.add(_BrokenStream());
+    await Future<void>.delayed(Duration.zero);
+    expect(api.platforms, [MusicSource.tx]);
+    expect(decoders.last.initial, const Duration(seconds: 23));
+    expect(player.audioPlatform, MusicSource.tx);
+    expect(player.playing, true);
+    await player.toggle();
+    decoders.last.errors.add(_BrokenStream());
+    await Future<void>.delayed(Duration.zero);
+    expect(player.playing, false);
+    expect(api.platforms, hasLength(1));
+  });
   test('连续切歌：旧解析和解码晚到，不发声、不改写错误', () async {
     final gate = api.waiting[_songs.first] = Completer<void>();
     final first = player.play(_session, _songs.first, songs: _songs);

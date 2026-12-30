@@ -916,22 +916,20 @@ class LxApi {
     List<String> excludeApiSources, {
     bool allowServerSwitch = true,
   }) async {
-    final data =
-        await _requestJson(
-              s.server,
-              '/api/music/url',
-              session: s,
-              method: 'POST',
-              timeout: const Duration(seconds: 20),
-              body: {
-                'songInfo': song.primaryData,
-                'quality': targetQuality,
-                if (allowServerSwitch) 'mobileCrossPlatform': true,
-                'enableAutoSwitchApiSource': true,
-                'excludeApiSources': excludeApiSources,
-              },
-            )
-            as Map<String, dynamic>;
+    final data = await _requestJson(
+      s.server,
+      '/api/music/url',
+      session: s,
+      method: 'POST',
+      timeout: const Duration(seconds: 20),
+      body: {
+        'songInfo': song.primaryData,
+        'quality': targetQuality,
+        if (allowServerSwitch) 'mobileCrossPlatform': true,
+        'enableAutoSwitchApiSource': true,
+        'excludeApiSources': excludeApiSources,
+      },
+    ) as Map<String, dynamic>;
     final value = data['url'];
     if (value is! String || value.isEmpty) {
       throw const ApiFailure('服务器没有返回播放地址');

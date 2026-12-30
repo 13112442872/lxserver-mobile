@@ -938,7 +938,13 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     await Future.wait(
       targets
-          .where((p) => _more.contains(p) && (retry == null || p == retry))
+          .where(
+            (p) =>
+                _more.contains(p) &&
+                (retry == null
+                    ? !aggregate || !sourceFailures.containsKey(p)
+                    : p == retry),
+          )
           .toList()
           .map((platform) async {
             try {

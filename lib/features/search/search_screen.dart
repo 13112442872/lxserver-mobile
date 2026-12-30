@@ -106,8 +106,7 @@ class _SearchScreenState extends State<SearchScreen>
         final index = c.songs.indexOf(song);
         if (index < 0) return;
         final selected = song.preferSource(choice.source);
-        final queue = List<Song>.of(c.songs)..[index] = selected;
-        c.player.play(session, selected, songs: queue);
+        c.player.play(session, selected, songs: c.songs, queueEntry: song);
       },
     );
   }
