@@ -3,9 +3,92 @@ import 'package:flutter/foundation.dart';
 import '../../core/lx_api.dart';
 import '../../core/page_window.dart';
 import 'music_entity.dart';
+import 'entity_merge.dart';
+
+class _Bucket {
+  int page = 0;
+  int? total;
+  bool more = true;
+  int? failedPage;
+  List<MusicEntity> items = [];
+
+  Map<String, dynamic> snapshot() => {
+    'page': page,
+    'total': total,
+    'more': more,
+    'failedPage': failedPage,
+    'items': items.map((e) => e.raw).toList(),
+  };
+}
 
 class EntitySearchController extends ChangeNotifier {
-  EntitySearchController(this.api, this.onUnauthorized);
+  EntitySearchController(
+    this.api,
+    this.onUnauthorized, {
+    this.availableSources,
+    this.mergePriority,
+  });
+  final List<MusicSource> Function()? availableSources, mergePriority;
+  List<MusicSource> get _sources =>
+      (availableSources?.call() ?? musicSourceOrder)
+          .where(supportsEntities)
+          .toSet()
+          .toList();
+  final _selection = <SearchKind, MusicSource>{};
+  final _buckets = <MusicSource, _Bucket>{};
+  // Legacy callers setting kind directly without an account retain single-source mode.
+  late bool aggregate = availableSources != null;
+  List<MusicSource> get failedSources => [
+    for (final entry in _buckets.entries)
+      if (entry.value.failedPage != null) entry.key,
+  ];
+  Map<String, String> get platformPreferences => {
+    'entitySource': aggregate ? 'all' : source.name,
+    for (final type in [SearchKind.artist, SearchKind.album])
+      '${type.name}Source': type == kind && !aggregate
+          ? source.name
+          : _selection[type]?.name ?? 'all',
+  };
+  void restorePlatforms(Map value) {
+    _selection.clear();
+    for (final type in [SearchKind.artist, SearchKind.album]) {
+      final code =
+          value['${type.name}Source'] ??
+          (type == kind ? value['entitySource'] ?? value['source'] : null);
+      final saved = MusicSource.fromCode(code);
+      if (saved != null && _sources.contains(saved)) _selection[type] = saved;
+    }
+    aggregate = !_selection.containsKey(kind);
+    source = _selection[kind] ?? _sources.firstOrNull ?? MusicSource.wy;
+  }
+
+  Future<void> selectKind(Session session, SearchKind value, String query) =>
+      select(session, value, _selection[value], query);
+
+  Future<void> refreshSources(
+    Session session, {
+    required bool reloadResults,
+  }) async {
+    final allowed = _sources;
+    _selection.removeWhere((_, platform) => !allowed.contains(platform));
+    if (kind == SearchKind.song) return;
+    if (allowed.isEmpty || (!aggregate && !allowed.contains(source))) {
+      clear();
+      aggregate = true;
+      source = allowed.firstOrNull ?? MusicSource.wy;
+    } else if (aggregate && _buckets.keys.any((s) => !allowed.contains(s))) {
+      ++_version;
+      loading = false;
+      _buckets.removeWhere((s, _) => !allowed.contains(s));
+      _merge();
+    }
+    if (reloadResults && keyword.isNotEmpty && allowed.isNotEmpty) {
+      await search(session, keyword);
+    } else {
+      notifyListeners();
+    }
+  }
+
   Future<Object> _read(
     Session session,
     String path, {
@@ -22,16 +105,29 @@ class EntitySearchController extends ChangeNotifier {
   final LxApi api;
   bool _checkingExpiry = false;
   Future<void> revalidate(Session session) async {
-    if (_checkingExpiry || loading || keyword.isEmpty || page == 0) return;
+    if (_checkingExpiry ||
+        loading ||
+        keyword.isEmpty ||
+        page == 0 ||
+        failedSources.isNotEmpty) {
+      return;
+    }
     _checkingExpiry = true;
     final version = _version;
-    final staged = EntitySearchController(api, () {
-      if (version == _version) onUnauthorized();
-    })..restoreSnapshot(snapshot());
+    final staged = EntitySearchController(
+      api,
+      () {
+        if (version == _version) onUnauthorized();
+      },
+      availableSources: availableSources,
+      mergePriority: mergePriority,
+    )..restoreSnapshot(snapshot());
     try {
       final changed = await api.revalidateBrowse(() async {
         await staged.search(session, keyword);
-        if (staged.error != null) throw StateError('Incomplete search refresh');
+        if (staged.error != null || staged.failedSources.isNotEmpty) {
+          throw StateError('Incomplete search refresh');
+        }
       }, current: () => version == _version);
       if (changed && version == _version && staged.error == null) {
         restoreSnapshot(staged.snapshot());
@@ -57,9 +153,15 @@ class EntitySearchController extends ChangeNotifier {
   final _window = PageWindow<MusicEntity>((e) => e.key);
   Map<String, dynamic> snapshot() => {
     'kind': kind.name,
+    ...platformPreferences,
     'source': source.name,
     'keyword': keyword,
-    'items': items.map((e) => e.raw).toList(),
+    if (!aggregate) 'items': items.map((e) => e.raw).toList(),
+    if (aggregate)
+      'buckets': {
+        for (final entry in _buckets.entries)
+          entry.key.name: entry.value.snapshot(),
+      },
     'page': page,
     'total': total,
     'hasMore': hasMore,
@@ -70,12 +172,31 @@ class EntitySearchController extends ChangeNotifier {
     kind =
         SearchKind.values.where((e) => e.name == value['kind']).firstOrNull ??
         SearchKind.song;
-    source =
-        MusicSource.values
-            .where((e) => e.name == value['source'])
-            .firstOrNull ??
-        MusicSource.wy;
+    clear();
+    restorePlatforms(value);
     keyword = value['keyword'] is String ? value['keyword'] : '';
+    revision = resultTotal(value['revision']) ?? 0;
+    if (aggregate) {
+      final buckets = value['buckets'];
+      if (buckets is Map) {
+        for (final platform in _sources) {
+          final data = buckets[platform.name];
+          if (data is! Map || data['items'] is! List) continue;
+          _buckets[platform] = _Bucket()
+            ..page = resultTotal(data['page']) ?? 0
+            ..total = resultTotal(data['total'])
+            ..more = data['more'] == true
+            ..failedPage = resultTotal(data['failedPage'])
+            ..items = parseEntities(
+              data['items'],
+              platform,
+              kind == SearchKind.artist,
+            );
+        }
+      }
+      _merge();
+      return;
+    }
     MusicEntity decode(Map<String, dynamic> data) =>
         MusicEntity(data, source, kind == SearchKind.artist);
     items = (value['items'] as List? ?? [])
@@ -150,6 +271,8 @@ class EntitySearchController extends ChangeNotifier {
     ++_version;
     revision++;
     _window.clear();
+    _buckets.clear();
+    _works = const {};
     items = [];
     page = 0;
     total = null;
@@ -163,22 +286,32 @@ class EntitySearchController extends ChangeNotifier {
     kind = SearchKind.song;
     keyword = '';
     source = MusicSource.wy;
+    _selection.clear();
+    aggregate = true;
     notifyListeners();
   }
 
   Future<void> select(
     Session session,
     SearchKind value,
-    MusicSource platform,
+    MusicSource? platform,
     String query,
   ) async {
+    final allowed = _sources;
     clear();
     kind = value;
-    source = platform;
+    aggregate = value == SearchKind.song || !allowed.contains(platform);
+    if (aggregate) {
+      _selection.remove(value);
+    } else {
+      _selection[value] = platform!;
+    }
+    source = _selection[value] ?? allowed.firstOrNull ?? MusicSource.wy;
     keyword = query.trim();
-    notifyListeners();
-    if (value != SearchKind.song && keyword.isNotEmpty) {
+    if (value != SearchKind.song && keyword.isNotEmpty && allowed.isNotEmpty) {
       await search(session, keyword);
+    } else {
+      notifyListeners();
     }
   }
 
@@ -209,16 +342,164 @@ class EntitySearchController extends ChangeNotifier {
     return exact.isEmpty ? candidates : exact;
   }
 
+  Map _works = const {};
+  void _merge() {
+    items = mergeEntities(
+      _buckets.values.expand((b) => b.items),
+      keyword,
+      mergePriority?.call() ?? musicSourceOrder,
+      works: _works,
+    );
+    page = 0;
+    for (final b in _buckets.values) {
+      if (b.page > page) page = b.page;
+    }
+    hasMore = _buckets.values.any((b) => b.more && b.failedPage == null);
+    error = _buckets.isNotEmpty && failedSources.length == _buckets.length
+        ? '搜索暂时失败，请重试'
+        : null;
+  }
+
+  void rerank() {
+    if (!aggregate || _buckets.isEmpty) return;
+    _merge();
+    notifyListeners();
+  }
+
+  Future<void> retrySearchSource(Session session, MusicSource platform) async {
+    if (loading ||
+        !aggregate ||
+        !failedSources.contains(platform) ||
+        !_sources.contains(platform)) {
+      return;
+    }
+    await api.refreshBrowse(
+      () => _aggregateSearch(session, keyword, retry: platform),
+    );
+  }
+
+  Future<void> _aggregateSearch(
+    Session session,
+    String query, {
+    bool more = false,
+    MusicSource? retry,
+  }) async {
+    final sources = _sources;
+    final first = !more && retry == null;
+    if (first) {
+      if (query.isEmpty || query != keyword || !api.refreshingBrowse) {
+        clear();
+      } else {
+        revision++;
+        _buckets.removeWhere((s, _) => !sources.contains(s));
+      }
+      keyword = query;
+    }
+    if (query.isEmpty || sources.isEmpty) {
+      clear();
+      notifyListeners();
+      return;
+    }
+    final version = ++_version;
+    final targets = <MusicSource, int>{};
+    for (final platform in sources) {
+      final bucket = _buckets[platform] ??= _Bucket();
+      if (first) {
+        targets[platform] = 1;
+      } else if (retry == platform && bucket.failedPage != null) {
+        targets[platform] = bucket.failedPage!;
+      } else if (more && bucket.more && bucket.failedPage == null) {
+        targets[platform] = bucket.page + 1;
+      }
+    }
+    loading = true;
+    error = null;
+    notifyListeners();
+    await Future.wait(
+      targets.entries.map((entry) async {
+        if (version != _version) return;
+        final platform = entry.key, next = entry.value;
+        final bucket = _buckets[platform]!;
+        try {
+          final data = await _read(
+            session,
+            '/api/music/search',
+            query: {
+              'name': query,
+              'source': platform.name,
+              'type': kind.apiType,
+              'page': '$next',
+              'limit': '20',
+            },
+          );
+          if (version != _version) return;
+          if (data is! Map) throw const ApiFailure('搜索结果格式不兼容');
+          final result = parseEntities(
+            data['list'],
+            platform,
+            kind == SearchKind.artist,
+          );
+          final prior = next == 1 ? <MusicEntity>[] : bucket.items;
+          final seen = prior.map((e) => e.id).toSet();
+          final fresh = result.where((e) => seen.add(e.id)).toList();
+          final reported = resultTotal(data['total']);
+          if (next == 1) bucket.total = null;
+          if (reported != null && reported > 0) bucket.total = reported;
+          bucket.items = [...prior, ...fresh];
+          bucket.page = next;
+          bucket.failedPage = null;
+          bucket.more =
+              fresh.isNotEmpty &&
+              (bucket.total != null
+                  ? bucket.items.length < bucket.total!
+                  : data['hasMore'] is bool
+                  ? data['hasMore'] == true
+                  : result.length >= 20);
+        } catch (e) {
+          if (version != _version) return;
+          bucket.failedPage = next;
+          if (e is ApiFailure && e.unauthorized) onUnauthorized();
+        }
+        if (version == _version) rerank();
+      }),
+    );
+    if (version != _version) return;
+    if (kind == SearchKind.artist && !api.readingCachedBrowseOnly) {
+      final targets = homonymTargets(_buckets.values.expand((b) => b.items));
+      if (targets.isNotEmpty) {
+        try {
+          final works = await api.singerWorks(session, targets);
+          if (version != _version) return;
+          _works = works;
+        } on ApiFailure catch (e) {
+          if (version != _version) return;
+          if (e.unauthorized) {
+            onUnauthorized();
+            return;
+          }
+          // Optional endpoint: use conservative metadata grouping on timeout/404.
+        }
+      }
+    }
+    loading = false;
+    _merge();
+    notifyListeners();
+  }
+
   Future<void> search(
     Session session,
     String query, {
     bool more = false,
   }) async {
-    if (kind == SearchKind.song ||
-        !supportsEntities(source) ||
-        (more && (loading || !hasMore))) {
-      return;
+    if (kind == SearchKind.song || (more && (loading || !hasMore))) return;
+    if (aggregate) {
+      return _aggregateSearch(
+        session,
+        more ? keyword : query.trim(),
+        more: more,
+      );
     }
+    if (!_sources.contains(source)) return;
     final retained = !more && api.refreshingBrowse ? List.of(items) : null;
     final retainedWindow = _window.copy();
     final retainedPage = page, retainedTotal = total;

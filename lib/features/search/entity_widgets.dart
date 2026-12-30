@@ -7,6 +7,8 @@ import '../../core/lx_api.dart';
 import '../../shared/music_badge.dart';
 import '../../shared/app_modal.dart';
 import 'music_entity.dart';
+import 'entity_merge.dart';
+import 'search_sources.dart';
 import 'entity_detail_screen.dart';
 import 'album_card.dart';
 import 'artist_card.dart';
@@ -14,7 +16,7 @@ import 'artist_card.dart';
 void openEntity(BuildContext context, AppController c, MusicEntity entity) {
   Navigator.push(
     context,
-    browseRoute(EntityDetailScreen(controller: c, entity: entity)),
+    browseRoute(EntityDetailScreen(controller: c, entity: entity.primary)),
   );
 }
 
@@ -55,8 +57,9 @@ Future<void> toggleEntity(
       desired,
     );
     if (context.mounted && c.session == session) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(desired ? '已收藏' : '已取消收藏')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(desired ? '已收藏' : '已取消收藏')));
     }
   } catch (e) {
     if (context.mounted && c.session == session) {
@@ -85,7 +88,8 @@ class EntityGrid extends StatelessWidget {
       final width =
           (constraints.crossAxisExtent - 28 - 12 * (columns - 1)) / columns;
       final albumGrid = items.firstOrNull?.artist == false;
-      final hasDates = items.any((e) => e.date.isNotEmpty);
+      final hasDates =
+          albumGrid && items.any((e) => entitySummary(e).date.isNotEmpty);
       return SliverPadding(
         padding: const EdgeInsets.fromLTRB(14, 4, 14, 18),
         sliver: SliverGrid.builder(
@@ -107,6 +111,29 @@ class EntityGrid extends StatelessWidget {
           },
         ),
       );
+    },
+  );
+}
+
+Widget entitySourceBadge(
+  BuildContext context,
+  AppController c,
+  MusicEntity entity,
+) {
+  if (entity.alternates.isEmpty) return EntityBadge(source: entity.source);
+  final session = c.session;
+  return SourcePicker<MusicEntity>(
+    title: entity.artist ? '选择歌手来源' : '选择专辑来源',
+    members: [entity.primary, ...entity.alternates],
+    platform: (member) => member.source,
+    describe: (member) => [
+      member.name,
+      member.artist ? member.alias : member.singer,
+    ].where((v) => v.isNotEmpty).join(' · '),
+    onSelected: (member) {
+      if (context.mounted && c.session == session && session != null) {
+        openEntity(context, c, member);
+      }
     },
   );
 }

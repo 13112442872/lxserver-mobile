@@ -15,6 +15,7 @@ import 'lyrics_view.dart';
 import 'player_controller.dart';
 import 'player_controls.dart';
 import 'playback_glyph.dart';
+import 'sleep_timer_sheet.dart';
 
 class _SongInfo extends StatelessWidget {
   const _SongInfo({required this.player, this.app});
@@ -177,7 +178,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
             ],
           ),
+          titleSpacing: 0,
           actions: [
+            SleepTimerButton(timer: player.sleepTimer),
             IconButton(
               tooltip: '播放队列',
               onPressed: () => showQueue(context, player),
@@ -321,8 +324,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 IconButton(
                                   tooltip: '上一首',
                                   iconSize: 36,
-                                  onPressed:
-                                      player.canPrevious && !player.resolving
+                                  onPressed: player.canPrevious
                                       ? player.previous
                                       : null,
                                   icon: const PlaybackGlyph(
@@ -334,7 +336,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 IconButton(
                                   tooltip: '下一首',
                                   iconSize: 36,
-                                  onPressed: player.canNext && !player.resolving
+                                  onPressed: player.canNext
                                       ? player.next
                                       : null,
                                   icon: const PlaybackGlyph(

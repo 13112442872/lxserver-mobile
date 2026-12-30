@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'playback_mode.dart';
 import 'playback_resume.dart';
+import 'sleep_timer.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
@@ -22,7 +23,16 @@ class PlayerController extends ChangeNotifier {
     PlaybackCache? cache,
     this.serverQualities,
     this.localMedia,
-  }) : cache = cache ?? PlaybackCache();
+    this.createAudio,
+    DateTime Function()? now,
+  }) : cache = cache ?? PlaybackCache() {
+    sleepTimer = SleepTimer(pause: _sleep, setGain: _setGain, now: now);
+  }
+  final AudioPlayer Function()? createAudio;
+  late final SleepTimer sleepTimer;
+  bool get loading => resolving || changingQuality;
+  bool get canPause => playing || loading;
+  MusicSource? get audioPlatform => _resource?.audioPlatform;
   final PlaybackCache cache;
   final LocalMediaController? localMedia;
   final CachedAudioProxy _cacheProxy = CachedAudioProxy();
@@ -203,13 +213,102 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  double _volume = 1;
+  bool _fading = false;
+  void _setGain(double gain) {
+    final player = _audio;
+    if (player != null && !_fading) _volume = player.volume;
+    _fading = gain < 1;
+    if (player != null) {
+      unawaited(player.setVolume(_volume * gain).catchError((Object _) {}));
+    }
+  }
+
+  void _sleep() {
+    if (loading) {
+      unawaited(_cancelLoad());
+    } else if (_audio != null && !_needsResume) {
+      unawaited(_pause());
+    }
+  }
+
+  Future<void> _pause() async {
+    final generation = _generation;
+    playing = false;
+    try {
+      await _audio?.pause();
+    } catch (_) {
+      if (generation != _generation) return;
+      error = '暂停失败，请重试';
+    }
+    if (generation == _generation) notifyListeners();
+  }
+
+  Future<void> _cancelLoad() async {
+    ++_generation;
+    ++_lyricVersion;
+    loadingLyrics = false;
+    resolving = changingQuality = playing = false;
+    qualityFailed = false;
+    error = qualityNotice = qualityTarget = null;
+    _needsResume = true;
+    _resource = null;
+    final generation = _generation;
+    final detached = _detach();
+    notifyListeners();
+    await detached;
+    if (generation == _generation) await _release();
+  }
+
+  // Never reuse a decoder across track requests: late state, position and
+  // error events from an interrupted native load carry no request identifier.
+  Future<void> _detach() async {
+    final old = _audio;
+    _audio = null;
+    for (final sub in _subscriptions) {
+      unawaited(sub.cancel());
+    }
+    _subscriptions.clear();
+    _cacheProxy.clear();
+    if (old != null) {
+      if (!_fading) _volume = old.volume;
+      try {
+        await old.stop();
+      } catch (_) {
+        // Disposing still releases a decoder interrupted during preparation.
+      }
+      await old.dispose().catchError((Object _) {});
+    }
+  }
+
+  // LocalMediaController has one transfer slot. If an old open is still
+  // pending, the new decoder streams directly instead of waiting for HTTP.
+  bool _preparing = false;
+  Future<void> _released = Future.value();
+  Future<void> _release({AudioTransfer? only}) {
+    return _released = _released
+        .then((_) async {
+          await localMedia?.releasePlayback(only: only);
+        })
+        .catchError((Object _) {});
+  }
+
   AudioPlayer get audio {
     if (_audio != null) return _audio!;
-    final player = _audio = AudioPlayer();
+    final player = _audio = createAudio?.call() ?? AudioPlayer();
+    if (_volume != 1 || _fading) {
+      unawaited(
+        player.setVolume(_volume * sleepTimer.gain).catchError((Object _) {}),
+      );
+    }
     _subscriptions.add(
       player.playerStateStream.listen((state) {
+        if (player != _audio || _needsResume) return;
         playing = state.playing;
-        if (state.processingState == ProcessingState.completed && !_advancing) {
+        if (state.processingState == ProcessingState.completed &&
+            state.playing &&
+            !resolving &&
+            !_advancing) {
           unawaited(_completed());
         }
         notifyListeners();
@@ -217,21 +316,24 @@ class PlayerController extends ChangeNotifier {
     );
     _subscriptions.add(
       player.positionStream.listen((value) {
-        if (_needsResume) return;
+        if (player != _audio || resolving || _needsResume) return;
         position = value;
         notifyListeners();
       }),
     );
     _subscriptions.add(
       player.durationStream.listen((value) {
-        duration = value ?? Duration.zero;
+        if (player != _audio || _needsResume || value == null) return;
+        duration = value;
         notifyListeners();
       }),
     );
     _subscriptions.add(
       player.errorStream.listen((_) {
         // setUrl failures are handled by the fallback loop. Don't flash an error mid-retry.
-        if (resolving || changingQuality || current == null) return;
+        if (player != _audio || loading || _needsResume || current == null) {
+          return;
+        }
         final song = current;
         final session = _session;
         if (song != null && session != null && requestedQuality != null) {
@@ -252,8 +354,10 @@ class PlayerController extends ChangeNotifier {
     String? quality,
     Duration? resumePosition,
   }) async {
-    if (resolving) return;
+    if (sleepTimer.active && sleepTimer.check()) return;
     final previousDuration = duration;
+    _advancing = false;
+    playing = false;
     _needsResume = false;
     _session = session;
     _playbackPreference =
@@ -285,15 +389,17 @@ class PlayerController extends ChangeNotifier {
     qualityNotice = requestedQuality == preferredQuality
         ? null
         : '当前平台使用${AudioQuality.labelOf(requestedQuality)}，首选${AudioQuality.labelOf(preferredQuality)}';
-    unawaited(loadLyrics());
     resolving = true;
     error = null;
     position = resumePosition ?? Duration.zero;
     duration = resumePosition == null ? Duration.zero : previousDuration;
-    notifyListeners();
+    final detached = _detach();
+    unawaited(loadLyrics());
     try {
-      await audio.stop();
-      await localMedia?.releasePlayback();
+      await detached;
+      if (generation != _generation) return;
+      await _release();
+      if (generation != _generation) return;
       final folders = localMedia?.folders(song);
       final downloads =
           folders?.entries
@@ -313,6 +419,8 @@ class PlayerController extends ChangeNotifier {
         localFile: (q) =>
             localMedia?.localResource(session, song, q) ?? Future.value(),
         serverCache: (quality) => api.cachedPlayback(session, song, quality),
+        resolveMember: (item, quality, excluded) =>
+            api.resolveMember(session, item, quality, excluded),
         resolveFromSources: (quality, excluded) => api.resolvePlayback(
           session,
           song,
@@ -329,6 +437,7 @@ class PlayerController extends ChangeNotifier {
         load: (resource) async {
           // Never send LX credentials to a third-party audio CDN.
           await _loadResource(
+            generation,
             session,
             song,
             resource,
@@ -338,6 +447,7 @@ class PlayerController extends ChangeNotifier {
         isCurrent: () =>
             generation == _generation && cache.scope(session) == cacheScope,
         onAttempt: (quality) {
+          if (generation != _generation) return;
           qualityTarget = quality;
           requestedQuality = quality;
           qualityNotice = '正在尝试${AudioQuality.labelOf(quality)}';
@@ -354,14 +464,7 @@ class PlayerController extends ChangeNotifier {
       qualityNotice = null;
       error = null;
       _applyResource(resource);
-      unawaited(
-        audio.play().catchError((Object _) {
-          if (generation == _generation) {
-            error = '播放失败，请重试';
-            notifyListeners();
-          }
-        }),
-      );
+      _start(generation);
     } on ApiFailure catch (e) {
       if (generation != _generation) return;
       error = e.message;
@@ -422,6 +525,8 @@ class PlayerController extends ChangeNotifier {
             localMedia?.localResource(session, song, q) ?? Future.value(),
         localFirst: false,
         serverCache: (quality) => api.cachedPlayback(session, song, quality),
+        resolveMember: (item, quality, excluded) =>
+            api.resolveMember(session, item, quality, excluded),
         resolveFromSources: (quality, excluded) => api.resolvePlayback(
           session,
           song,
@@ -437,6 +542,7 @@ class PlayerController extends ChangeNotifier {
         resolve: (quality) =>
             api.resolvePlayback(session, song, quality: quality),
         load: (resource) async {
+          if (generation != _generation) throw TransferCancelled();
           if (!replacedAudio) {
             savedPosition = position;
             resume = playing;
@@ -445,6 +551,7 @@ class PlayerController extends ChangeNotifier {
           replacedAudio = true;
           notifyListeners();
           await _loadResource(
+            generation,
             session,
             song,
             resource,
@@ -454,6 +561,7 @@ class PlayerController extends ChangeNotifier {
         isCurrent: () =>
             generation == _generation && cache.scope(session) == cacheScope,
         onAttempt: (quality) {
+          if (generation != _generation) return;
           qualityTarget = quality;
           qualityNotice = '正在尝试${AudioQuality.labelOf(quality)}';
           notifyListeners();
@@ -465,18 +573,12 @@ class PlayerController extends ChangeNotifier {
       }
       qualityNotice = null;
       _applyResource(resource);
+      if (generation != _generation) return;
       cache.success(cacheScope, song, resource, preference: preferredQuality);
       _needsResume = false;
       error = null;
       if (resume) {
-        unawaited(
-          audio.play().catchError((Object _) {
-            if (generation == _generation) {
-              error = '播放失败，请重试';
-              notifyListeners();
-            }
-          }),
-        );
+        _start(generation);
       } else {
         await audio.pause();
       }
@@ -495,6 +597,7 @@ class PlayerController extends ChangeNotifier {
         try {
           if (previousResource == null) throw StateError('No previous audio');
           await _loadResource(
+            generation,
             session,
             song,
             previousResource,
@@ -502,6 +605,7 @@ class PlayerController extends ChangeNotifier {
           );
           if (generation != _generation) return;
           _applyResource(previousResource);
+          if (generation != _generation) return;
           if (remember &&
               cache.scope(session) == cacheScope &&
               QualityPolicy.attempts(
@@ -519,14 +623,7 @@ class PlayerController extends ChangeNotifier {
           error = null;
           qualityNotice = '切换音质失败，已恢复原音频';
           if (resume) {
-            unawaited(
-              audio.play().catchError((Object _) {
-                if (generation == _generation) {
-                  error = '恢复播放失败，请重试';
-                  notifyListeners();
-                }
-              }),
-            );
+            _start(generation);
           } else {
             await audio.pause();
           }
@@ -547,19 +644,30 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _loadResource(
+    int generation,
     Session session,
     Song song,
     PlaybackResource r, {
     Duration? initialPosition,
   }) async {
-    final generation = _generation;
-    await audio.stop();
-    _cacheProxy.clear();
-    await localMedia?.releasePlayback();
-    if (generation != _generation) throw TransferCancelled();
+    void check() {
+      if (generation != _generation ||
+          (sleepTimer.active && sleepTimer.check())) {
+        throw TransferCancelled();
+      }
+    }
+
+    check();
+    if (_audio != null) {
+      await _detach();
+      check();
+      await _release();
+      check();
+    }
     if (r.localFile) {
       try {
         await localMedia?.pin(session, song, r.requestedQuality);
+        check();
         await audio.setAudioSource(
           AudioSource.uri(r.url),
           initialPosition: initialPosition,
@@ -574,23 +682,32 @@ class PlayerController extends ChangeNotifier {
     }
     AudioTransfer? transfer;
     try {
-      transfer = await localMedia?.prepareCache(session, song, r);
-      if (generation != _generation) throw TransferCancelled();
+      if (!_preparing) {
+        _preparing = true;
+        try {
+          transfer = await localMedia?.prepareCache(session, song, r);
+          check();
+        } finally {
+          _preparing = false;
+        }
+      }
       if (transfer == null) {
         await audio.setUrl(r.url.toString(), initialPosition: initialPosition);
         return;
       }
+      final uri = await _cacheProxy.add(transfer);
+      check();
       await audio.setAudioSource(
-        AudioSource.uri(await _cacheProxy.add(transfer)),
+        AudioSource.uri(uri),
         initialPosition: initialPosition,
       );
+      check();
       await localMedia?.acceptCache(session, song, r, transfer);
     } catch (e) {
-      if (generation == _generation) {
-        await localMedia?.releasePlayback();
-      } else if (transfer != null) {
-        await localMedia?.releasePlayback(only: transfer);
+      if (generation == _generation || transfer != null) {
+        await _release(only: transfer);
       }
+      check();
       if (e is ApiFailure && e.kind == FailureKind.storage) {
         await audio.setUrl(r.url.toString(), initialPosition: initialPosition);
       } else {
@@ -599,8 +716,27 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  void _start(int generation) {
+    if (generation != _generation ||
+        (sleepTimer.active && sleepTimer.check())) {
+      return;
+    }
+    playing = true;
+    unawaited(
+      audio.play().catchError((Object _) {
+        if (generation == _generation && playing) {
+          playing = false;
+          error = '播放失败，请重试';
+          notifyListeners();
+        }
+      }),
+    );
+  }
+
   Future<void> toggle() async {
-    if (resolving || current == null) return;
+    if (current == null) return;
+    if (loading) return _cancelLoad();
+    if (sleepTimer.active && sleepTimer.check()) return;
     if (_needsResume && _session != null) {
       await play(
         _session!,
@@ -614,21 +750,9 @@ class PlayerController extends ChangeNotifier {
       await play(_session!, current!);
       return;
     }
-    try {
-      if (playing) {
-        await audio.pause();
-      } else {
-        unawaited(
-          audio.play().catchError((Object _) {
-            error = '播放失败，请重试';
-            notifyListeners();
-          }),
-        );
-      }
-    } catch (_) {
-      error = '播放操作失败，请重试';
-      notifyListeners();
-    }
+    if (playing) return _pause();
+    _start(_generation);
+    notifyListeners();
   }
 
   Future<void> next() async {
@@ -649,8 +773,22 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _completed() async {
+    final generation = _generation;
     _advancing = true;
     try {
+      if (sleepTimer.active) {
+        if (sleepTimer.check()) return;
+        if (sleepTimer.atEnd) {
+          sleepTimer.cancel();
+          if (loading) {
+            await _cancelLoad();
+          } else {
+            await _pause();
+          }
+          if (generation == _generation) await seek(Duration.zero);
+          return;
+        }
+      }
       final target = nextQueueIndex(
         mode,
         index,
@@ -660,11 +798,15 @@ class PlayerController extends ChangeNotifier {
       if (target != null && _session != null) {
         await play(_session!, _queue[target]);
       } else {
-        await audio.pause();
-        await audio.seek(Duration.zero);
+        if (loading) {
+          await _cancelLoad();
+        } else {
+          await _pause();
+        }
+        if (generation == _generation) await seek(Duration.zero);
       }
     } finally {
-      _advancing = false;
+      if (generation == _generation) _advancing = false;
     }
   }
 
@@ -714,7 +856,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> remove(int value) async {
-    if (resolving || value < 0 || value >= _queue.length) return;
+    if (value < 0 || value >= _queue.length) return;
     final wasCurrent = value == index;
     _queue.removeAt(value);
     if (wasCurrent) {
@@ -742,9 +884,12 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (resolving) return;
+    final generation = _generation;
     try {
       await _audio?.seek(value);
     } catch (_) {
+      if (generation != _generation) return;
       error = '暂时无法调整进度';
       notifyListeners();
     }
@@ -773,20 +918,20 @@ class PlayerController extends ChangeNotifier {
     playing = false;
     position = Duration.zero;
     duration = Duration.zero;
-    await _audio?.stop();
-    _cacheProxy.clear();
-    await localMedia?.releasePlayback();
+    final generation = _generation;
+    final detached = _detach();
+    sleepTimer.cancel();
     notifyListeners();
+    await detached;
+    if (generation == _generation) await _release();
   }
 
   @override
   void dispose() {
     ++_generation;
     ++_lyricVersion;
-    for (final s in _subscriptions) {
-      s.cancel();
-    }
-    _audio?.dispose();
+    sleepTimer.dispose();
+    unawaited(_detach());
     unawaited(_cacheProxy.close());
     super.dispose();
   }

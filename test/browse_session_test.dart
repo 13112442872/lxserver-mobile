@@ -87,65 +87,82 @@ void main() {
     await c.localMedia.flush();
   }
 
-  test('song entry revalidates expired first page without expiring ordinary pagination', () async {
-    var now = DateTime.utc(2026, 11, 17);
-    final sent = <Uri>[];
-    final c = controller(sent, memory: true, now: () => now);
-    await c.restore();
-    c.session = session;
-    await c.search('fixture');
-    await c.ensureSearchPage(1, 20);
-    final before = sent.where((u) => u.path == '/api/music/search').length;
-    final original = c.songs.length;
-    await c.revalidateSearch();
-    expect(c.songs.length, original);
-    expect(sent.where((u) => u.path == '/api/music/search').length, before);
-    now = now.add(const Duration(days: 1));
-    await c.ensureSearchPage(1, 20);
-    expect(sent.where((u) => u.path == '/api/music/search').length, before);
-    final update = c.revalidateSearch();
-    expect(c.songs.length, original);
-    await update;
-    expect(sent.where((u) => u.path == '/api/music/search').length, before + 1);
-    expect(c.songs.length, 20);
-    expect(c.page, 1);
-    await c.ensureSearchPage(1, 20);
-    expect(sent.where((u) => u.path == '/api/music/search').length, before + 2);
-    await close(c);
-  });
+  test(
+    'song entry revalidates expired first page without expiring ordinary pagination',
+    () async {
+      var now = DateTime.utc(2026, 11, 17);
+      final sent = <Uri>[];
+      final c = controller(sent, memory: true, now: () => now);
+      await c.restore();
+      c.session = session;
+      await c.changeSource(MusicSource.wy);
+      await c.search('fixture');
+      await c.ensureSearchPage(1, 20);
+      final before = sent.where((u) => u.path == '/api/music/search').length;
+      final original = c.songs.length;
+      await c.revalidateSearch();
+      expect(c.songs.length, original);
+      expect(sent.where((u) => u.path == '/api/music/search').length, before);
+      now = now.add(const Duration(days: 1));
+      await c.ensureSearchPage(1, 20);
+      expect(sent.where((u) => u.path == '/api/music/search').length, before);
+      final update = c.revalidateSearch();
+      expect(c.songs.length, original);
+      await update;
+      expect(
+        sent.where((u) => u.path == '/api/music/search').length,
+        before + 1,
+      );
+      expect(c.songs.length, 20);
+      expect(c.page, 1);
+      await c.ensureSearchPage(1, 20);
+      expect(
+        sent.where((u) => u.path == '/api/music/search').length,
+        before + 2,
+      );
+      await close(c);
+    },
+  );
 
-  test('restart keeps noncontiguous native pages and positions without music queries', () async {
-    final first = controller([]);
-    await first.restore();
-    first.session = session;
-    await first.store.save(session);
-    await first.setPagedCollections(true);
-    await first.search('fixture');
-    await first.ensureSearchPage(2, 20);
-    first.homeTab = 0;
-    first.rememberPage('home.search', {
-      'page': 2,
-      'offset': 120.0,
-      'queryKey': 'fixture:false:wy:${first.searchRevision}:true:20',
-    });
-    first.savedRoutes = [
-      {'type': 'settings'},
-      {'type': 'downloads'},
-    ];
-    await close(first);
-    final requests = <Uri>[];
-    final second = controller(requests);
-    await second.restore();
-    expect(second.searchPageItems(2, 20).first.raw['songmid'], '40');
-    expect(second.searchPageItems(1, 20), isEmpty);
-    expect(second.pageState('home.search')['page'], 2);
-    expect(second.pageState('home.search')['offset'], 120.0);
-    expect(second.savedRoutes.map((e) => e['type']), ['settings', 'downloads']);
-    expect(requests.where((r) => r.path.startsWith('/api/music/')), isEmpty);
-    await second.logout();
-    expect(await second.browseSnapshot.read(), isEmpty);
-    await close(second);
-  });
+  test(
+    'restart keeps noncontiguous native pages and positions without music queries',
+    () async {
+      final first = controller([]);
+      await first.restore();
+      first.session = session;
+      await first.store.save(session);
+      await first.setPagedCollections(true);
+      await first.changeSource(MusicSource.wy);
+      await first.search('fixture');
+      await first.ensureSearchPage(2, 20);
+      first.homeTab = 0;
+      first.rememberPage('home.search', {
+        'page': 2,
+        'offset': 120.0,
+        'queryKey': 'fixture:false:wy:${first.searchRevision}:true:20',
+      });
+      first.savedRoutes = [
+        {'type': 'settings'},
+        {'type': 'downloads'},
+      ];
+      await close(first);
+      final requests = <Uri>[];
+      final second = controller(requests);
+      await second.restore();
+      expect(second.searchPageItems(2, 20).first.raw['songmid'], '40');
+      expect(second.searchPageItems(1, 20), isEmpty);
+      expect(second.pageState('home.search')['page'], 2);
+      expect(second.pageState('home.search')['offset'], 120.0);
+      expect(second.savedRoutes.map((e) => e['type']), [
+        'settings',
+        'downloads',
+      ]);
+      expect(requests.where((r) => r.path.startsWith('/api/music/')), isEmpty);
+      await second.logout();
+      expect(await second.browseSnapshot.read(), isEmpty);
+      await close(second);
+    },
+  );
 
   testWidgets(
     'navigation stack restores settings then downloads and back returns through both',
@@ -176,35 +193,39 @@ void main() {
     },
   );
 
-  test('snapshot strips credentials and temporary resources, survives corruption and clear', () async {
-    final store = BrowseSnapshotStore(directory: () async => root);
-    await store.write({
-      'server': 'https://fixture.test',
-      'username': 'fixture',
-      'pages': {
-        'a': {
-          'token': 'fixture-secret',
-          'typeUrl': {'flac': 'temporary'},
-          'img': 'https://fixture.test/image?signature=private',
-          'page': 3,
+  test(
+    'snapshot strips credentials and temporary resources, survives corruption and clear',
+    () async {
+      final store = BrowseSnapshotStore(directory: () async => root);
+      await store.write({
+        'server': 'https://fixture.test',
+        'username': 'fixture',
+        'pages': {
+          'a': {
+            'token': 'fixture-secret',
+            'typeUrl': {'flac': 'temporary'},
+            'img': 'https://fixture.test/image?signature=private',
+            'page': 3,
+          },
         },
-      },
-    });
-    final encoded = await File('${root.path}/browse-session-v2.json')
-        .readAsString();
-    expect(encoded, isNot(contains('fixture-secret')));
-    expect(encoded, isNot(contains('temporary')));
-    expect(encoded, isNot(contains('signature=private')));
-    expect((await store.read())['pages']['a']['page'], 3);
-    await File('${root.path}/browse-session-v2.json').writeAsString('{');
-    expect(await store.read(), isEmpty);
-    final pending = store.write({
-      'pages': {'a': 1},
-    });
-    await store.clear();
-    await pending;
-    expect(await store.read(), isEmpty);
-  });
+      });
+      final encoded = await File(
+        '${root.path}/browse-session-v2.json',
+      ).readAsString();
+      expect(encoded, isNot(contains('fixture-secret')));
+      expect(encoded, isNot(contains('temporary')));
+      expect(encoded, isNot(contains('signature=private')));
+      expect((await store.read())['pages']['a']['page'], 3);
+      await File('${root.path}/browse-session-v2.json').writeAsString('{');
+      expect(await store.read(), isEmpty);
+      final pending = store.write({
+        'pages': {'a': 1},
+      });
+      await store.clear();
+      await pending;
+      expect(await store.read(), isEmpty);
+    },
+  );
 
   testWidgets(
     'restored detail keeps page three and reopens without fetching artist data',
@@ -268,26 +289,29 @@ void main() {
     },
   );
 
-  test('cache defaults and persisted audio choice support five GB without replacing existing limit', () async {
-    final cache = BrowseCache(
-      directory: () async => Directory('${root.path}/browse'),
-    );
-    expect(cache.maxBytes, 128 * 1024 * 1024);
-    await cache.setLimitMb(256);
-    expect(cache.maxBytes, 256 * 1024 * 1024);
-    final c = controller([]);
-    await c.localMedia.activate(session);
-    expect(c.localMedia.cacheLimitMb, 2048);
-    await c.localMedia.setCacheLimit(5120);
-    await c.localMedia.flush();
-    expect(c.localMedia.cacheLimitMb, 5120);
-    await c.localMedia.deactivate();
-    await close(c);
-    final other = controller([]);
-    await other.localMedia.activate(session);
-    expect(other.localMedia.cacheLimitMb, 5120);
-    expect(LocalMediaController.cacheLimitsMb.last, 5120);
-    await other.localMedia.deactivate();
-    await close(other);
-  });
+  test(
+    'cache defaults and persisted audio choice support five GB without replacing existing limit',
+    () async {
+      final cache = BrowseCache(
+        directory: () async => Directory('${root.path}/browse'),
+      );
+      expect(cache.maxBytes, 128 * 1024 * 1024);
+      await cache.setLimitMb(256);
+      expect(cache.maxBytes, 256 * 1024 * 1024);
+      final c = controller([]);
+      await c.localMedia.activate(session);
+      expect(c.localMedia.cacheLimitMb, 2048);
+      await c.localMedia.setCacheLimit(5120);
+      await c.localMedia.flush();
+      expect(c.localMedia.cacheLimitMb, 5120);
+      await c.localMedia.deactivate();
+      await close(c);
+      final other = controller([]);
+      await other.localMedia.activate(session);
+      expect(other.localMedia.cacheLimitMb, 5120);
+      expect(LocalMediaController.cacheLimitsMb.last, 5120);
+      await other.localMedia.deactivate();
+      await close(other);
+    },
+  );
 }

@@ -38,7 +38,7 @@ class SystemAudioHandler extends BaseAudioHandler {
     if (song == null) {
       _active = false;
       _stopped = false;
-    } else if (player.playing) {
+    } else if (player.canPause) {
       _active = true;
       _stopped = false;
     }
@@ -73,13 +73,13 @@ class SystemAudioHandler extends BaseAudioHandler {
     }
     final controls = <MediaControl>[
       if (player.canPrevious) MediaControl.skipToPrevious,
-      if (player.playing) MediaControl.pause else MediaControl.play,
+      if (player.canPause) MediaControl.pause else MediaControl.play,
       if (player.canNext) MediaControl.skipToNext,
       MediaControl.stop,
     ];
     final processing = !visible
         ? AudioProcessingState.idle
-        : player.resolving || player.changingQuality
+        : player.loading
         ? AudioProcessingState.loading
         : switch (player.processingState) {
             ProcessingState.idle => AudioProcessingState.ready,
@@ -96,7 +96,7 @@ class SystemAudioHandler extends BaseAudioHandler {
             : const [],
         systemActions: visible ? const {MediaAction.seek} : const {},
         processingState: processing,
-        playing: visible && player.playing,
+        playing: visible && player.canPause,
         updatePosition: player.position,
         queueIndex: visible ? player.index : null,
       ),
@@ -105,12 +105,12 @@ class SystemAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> play() async {
-    if (!player.playing) await player.toggle();
+    if (!player.canPause) await player.toggle();
   }
 
   @override
   Future<void> pause() async {
-    if (player.playing) await player.toggle();
+    if (player.canPause) await player.toggle();
   }
 
   @override

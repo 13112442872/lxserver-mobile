@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/controller.dart';
 import '../../app/theme.dart';
-import '../../shared/platform_filters.dart';
+import 'search_sources.dart';
 import '../../shared/result_pagination.dart';
 import 'entity_widgets.dart';
 import 'music_entity.dart';
@@ -83,7 +83,7 @@ class _EntitySearchScreenState extends State<EntitySearchScreen>
         });
       }
       final size = c.collectionPageSize;
-      final paged = c.pagedCollections;
+      final paged = c.pagedCollections && !d.aggregate;
       final loaded = (d.items.length / size).ceil().clamp(1, 1000000);
       final count = d.total == null
           ? loaded
@@ -120,11 +120,16 @@ class _EntitySearchScreenState extends State<EntitySearchScreen>
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
                   SliverToBoxAdapter(
-                    child: PlatformFilters(
+                    child: SearchSources(
                       sources: c.entitySources,
-                      selected: d.source,
+                      selected: d.aggregate ? null : d.source,
+                      failures: d.failedSources,
+                      retry: session == null || d.loading
+                          ? null
+                          : (platform) =>
+                                d.retrySearchSource(session, platform),
                       onSelected: (source) {
-                        if (session != null && source != d.source) {
+                        if (session != null) {
                           d.select(session, d.kind, source, d.keyword);
                         }
                       },
@@ -190,7 +195,7 @@ class _EntitySearchScreenState extends State<EntitySearchScreen>
                     ),
                     EntityGrid(controller: c, items: visible),
                   ],
-                  if (d.error != null)
+                  if (!d.aggregate && d.error != null)
                     SliverToBoxAdapter(
                       child: Column(
                         children: [

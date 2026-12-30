@@ -54,6 +54,75 @@ void showPreferredQuality(BuildContext context, AppController controller) {
   );
 }
 
+Future<void> showMergePriority(
+  BuildContext context,
+  AppController controller,
+) async {
+  final order = List.of(controller.mergePriority);
+  final save = await showAppSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) => StatefulBuilder(
+      builder: (context, update) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SheetHeader(
+              title: '聚合平台优先级',
+              subtitle: '相同作品优先显示靠前的平台，手动选择仅本次有效',
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final (i, platform) in order.indexed)
+                    ListTile(
+                      key: ValueKey(platform),
+                      leading: Text('${i + 1}'),
+                      title: Text(platform.label),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final delta in [-1, 1])
+                            IconButton(
+                              tooltip: delta < 0 ? '上移' : '下移',
+                              icon: Icon(
+                                delta < 0
+                                    ? Icons.arrow_upward
+                                    : Icons.arrow_downward,
+                              ),
+                              onPressed:
+                                  i + delta < 0 || i + delta >= order.length
+                                  ? null
+                                  : () => update(() {
+                                      order.insert(
+                                        i + delta,
+                                        order.removeAt(i),
+                                      );
+                                    }),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: FilledButton(
+                onPressed: () => Navigator.pop(sheet, true),
+                child: const Text('保存顺序'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (save == true && context.mounted) await controller.setMergePriority(order);
+}
+
 class PersonalCenterScreen extends StatelessWidget {
   const PersonalCenterScreen({super.key, required this.controller});
   final AppController controller;
@@ -313,6 +382,15 @@ class PersonalCenterScreen extends StatelessWidget {
                       ),
                     ),
                     onTap: () => showPreferredQuality(context, controller),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.layers_outlined, color: lxGreen),
+                    title: const Text('聚合平台优先级'),
+                    subtitle: Text(
+                      controller.mergePriority.map((s) => s.label).join(' › '),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => showMergePriority(context, controller),
                   ),
                 ],
               ),

@@ -21,7 +21,15 @@ bool isArtistDetailId(MusicSource source, String id) => switch (source) {
 };
 
 class MusicEntity {
-  const MusicEntity(this.raw, this.source, this.artist);
+  const MusicEntity(
+    this.raw,
+    this.source,
+    this.artist, {
+    this.alternates = const [],
+  });
+  final List<MusicEntity> alternates;
+  MusicEntity get primary =>
+      alternates.isEmpty ? this : MusicEntity(raw, source, artist);
   final Map<String, dynamic> raw;
   final MusicSource source;
   final bool artist;

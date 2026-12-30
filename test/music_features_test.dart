@@ -108,40 +108,43 @@ void main() {
       }
     },
   );
-  test('Availability unions ready sources and subtracts per-source disabled platforms', () {
-    final result = SourceAvailability.parse([
-      {
-        'enabled': true,
-        'status': 'success',
-        'supportedSources': ['kw', 'mg'],
-        'disabledSources': ['mg'],
-      },
-      {
-        'enabled': true,
-        'status': 'success',
-        'supportedSources': ['kw', 'wy'],
-      },
-      {
-        'enabled': false,
-        'status': 'success',
-        'supportedSources': ['mg'],
-      },
-      {
-        'enabled': true,
-        'status': 'error',
-        'supportedSources': ['mg'],
-      },
-    ]);
-    expect(result.readyCount, 2);
-    expect(result.platforms, [MusicSource.kw, MusicSource.wy]);
-    expect(SourceAvailability.parse([]).platforms, isEmpty);
-    expect(
-      () => SourceAvailability.parse([
-        {'enabled': true},
-      ]),
-      throwsA(isA<ApiFailure>()),
-    );
-  });
+  test(
+    'Availability unions ready sources and subtracts per-source disabled platforms',
+    () {
+      final result = SourceAvailability.parse([
+        {
+          'enabled': true,
+          'status': 'success',
+          'supportedSources': ['kw', 'mg'],
+          'disabledSources': ['mg'],
+        },
+        {
+          'enabled': true,
+          'status': 'success',
+          'supportedSources': ['kw', 'wy'],
+        },
+        {
+          'enabled': false,
+          'status': 'success',
+          'supportedSources': ['mg'],
+        },
+        {
+          'enabled': true,
+          'status': 'error',
+          'supportedSources': ['mg'],
+        },
+      ]);
+      expect(result.readyCount, 2);
+      expect(result.platforms, [MusicSource.kw, MusicSource.wy]);
+      expect(SourceAvailability.parse([]).platforms, isEmpty);
+      expect(
+        () => SourceAvailability.parse([
+          {'enabled': true},
+        ]),
+        throwsA(isA<ApiFailure>()),
+      );
+    },
+  );
   test('Unavailable capability API keeps platforms visible', () async {
     final c = AppController(
       api: LxApi(
@@ -173,46 +176,49 @@ void main() {
     expect(c.searchError, contains('没有可用平台'));
     expect(c.searching, false);
   });
-  test('Aggregate search isolates failures, retries failed page and paginates each source', () async {
-    final calls = <String>[];
-    var kgFailed = false;
-    final api = LxApi(
-      client: MockClient((request) async {
-        final source = request.url.queryParameters['source'];
-        final page = request.url.queryParameters['page'];
-        calls.add('$source:$page');
-        if (source == 'kg' && !kgFailed) {
-          kgFailed = true;
-          return http.Response('failure', 500);
-        }
-        return jsonResponse({
-          'list': [
-            {'name': 'Same title', 'songmid': page},
-          ],
-          'hasMore': source == 'kw' && page == '1',
-        });
-      }),
-    );
-    final c = AppController(api: api)
-      ..aggregate = true
-      ..session = session
-      ..availability = const SourceAvailability([
-        MusicSource.kw,
-        MusicSource.kg,
-        MusicSource.wy,
-      ], 1);
-    addTearDown(c.dispose);
-    await c.search('test');
-    expect(c.songs.map((s) => s.id), ['wy:1', 'kw:1']);
-    expect(c.sourceFailures.keys, contains(MusicSource.kg));
-    expect(c.availableSources, contains(MusicSource.kg));
-    await c.search('test', more: true);
-    expect(c.songs.map((s) => s.id), ['wy:1', 'kg:1', 'kw:1', 'kw:2']);
-    expect(calls.where((v) => v == 'kg:1').length, 2);
-    expect(calls.where((v) => v.startsWith('wy:')).length, 1);
-    expect(c.hasMore, false);
-    expect(c.searchError, null);
-  });
+  test(
+    'Aggregate search isolates failures, retries failed page and paginates each source',
+    () async {
+      final calls = <String>[];
+      var kgFailed = false;
+      final api = LxApi(
+        client: MockClient((request) async {
+          final source = request.url.queryParameters['source'];
+          final page = request.url.queryParameters['page'];
+          calls.add('$source:$page');
+          if (source == 'kg' && !kgFailed) {
+            kgFailed = true;
+            return http.Response('failure', 500);
+          }
+          return jsonResponse({
+            'list': [
+              {'name': 'Same title', 'songmid': page},
+            ],
+            'hasMore': source == 'kw' && page == '1',
+          });
+        }),
+      );
+      final c = AppController(api: api)
+        ..aggregate = true
+        ..session = session
+        ..availability = const SourceAvailability([
+          MusicSource.kw,
+          MusicSource.kg,
+          MusicSource.wy,
+        ], 1);
+      addTearDown(c.dispose);
+      await c.search('test');
+      expect(c.songs.map((s) => s.id), ['kw:1', 'wy:1']);
+      expect(c.sourceFailures.keys, contains(MusicSource.kg));
+      expect(c.availableSources, contains(MusicSource.kg));
+      await c.search('test', more: true);
+      expect(c.songs.map((s) => s.id), ['kw:1', 'wy:1', 'kw:2', 'kg:1']);
+      expect(calls.where((v) => v == 'kg:1').length, 2);
+      expect(calls.where((v) => v.startsWith('wy:')).length, 1);
+      expect(c.hasMore, false);
+      expect(c.searchError, null);
+    },
+  );
   test(
     'Nested synchronized songs retain metadata and share the online identity',
     () {
@@ -241,47 +247,50 @@ void main() {
       expect(Song({'source': 'local'}, MusicSource.kw).sourceLabel, '本地');
     },
   );
-  test('Library preserves personal collections when optional artist endpoint fails', () async {
-    final c = AppController(
-      api: LxApi(
-        client: MockClient((request) async {
-          expect(request.headers['x-user-token'], 'test-token');
-          if (request.url.path.endsWith('/artists')) {
-            return http.Response('failed', 500);
-          }
-          if (request.url.path.endsWith('/albums')) {
-            return jsonResponse([
-              {'id': 'album', 'name': 'Album', 'source': 'wy'},
-            ]);
-          }
-          return jsonResponse({
-            'loveList': [
-              {
-                'id': 'kw_1',
-                'source': 'kw',
-                'meta': {'songId': '1'},
-              },
-            ],
-            'defaultList': [],
-            'userList': [
-              {'id': 'custom', 'name': 'Saved list', 'list': []},
-            ],
-          });
-        }),
-      ),
-    )..session = session;
-    addTearDown(c.dispose);
-    await c.library.load(session);
-    expect(c.library.collections.map((v) => v.id), [
-      'love',
-      'default',
-      'custom',
-    ]);
-    expect(c.library.collections.first.songs.single.id, 'kw:1');
-    expect(c.library.artistError, isNotNull);
-    expect(c.library.albums.single['name'], 'Album');
-    expect(c.library.error, null);
-  });
+  test(
+    'Library preserves personal collections when optional artist endpoint fails',
+    () async {
+      final c = AppController(
+        api: LxApi(
+          client: MockClient((request) async {
+            expect(request.headers['x-user-token'], 'test-token');
+            if (request.url.path.endsWith('/artists')) {
+              return http.Response('failed', 500);
+            }
+            if (request.url.path.endsWith('/albums')) {
+              return jsonResponse([
+                {'id': 'album', 'name': 'Album', 'source': 'wy'},
+              ]);
+            }
+            return jsonResponse({
+              'loveList': [
+                {
+                  'id': 'kw_1',
+                  'source': 'kw',
+                  'meta': {'songId': '1'},
+                },
+              ],
+              'defaultList': [],
+              'userList': [
+                {'id': 'custom', 'name': 'Saved list', 'list': []},
+              ],
+            });
+          }),
+        ),
+      )..session = session;
+      addTearDown(c.dispose);
+      await c.library.load(session);
+      expect(c.library.collections.map((v) => v.id), [
+        'love',
+        'default',
+        'custom',
+      ]);
+      expect(c.library.collections.first.songs.single.id, 'kw:1');
+      expect(c.library.artistError, isNotNull);
+      expect(c.library.albums.single['name'], 'Album');
+      expect(c.library.error, null);
+    },
+  );
   test(
     'Discovery uses server-provided sort IDs and explicit detail pagination',
     () async {
@@ -329,24 +338,27 @@ void main() {
       expect(result.hasMore, false);
     },
   );
-  test('LRC parses repeated timestamps, fractions, translations and backward seeking', () {
-    final lyrics = Lyrics.parse({
-      'lyric': '[ti:Test]\n[00:01.2][00:03.450]Repeated\n[00:02.00]Middle',
-      'tlyric': '[00:01.20]翻译',
-    });
-    expect(lyrics.lines.map((line) => line.time.inMilliseconds), [
-      1200,
-      2000,
-      3450,
-    ]);
-    expect(lyrics.lines.first.translation, '翻译');
-    expect(lyrics.indexAt(const Duration(milliseconds: 999)), -1);
-    expect(lyrics.indexAt(const Duration(seconds: 4)), 2);
-    expect(lyrics.indexAt(const Duration(milliseconds: 1500)), 0);
-    expect(
-      Lyrics.parse({'lyric': '[ti:Test]\nPlain lyric'}).plain,
-      'Plain lyric',
-    );
-    expect(Lyrics.parse({}).lines, isEmpty);
-  });
+  test(
+    'LRC parses repeated timestamps, fractions, translations and backward seeking',
+    () {
+      final lyrics = Lyrics.parse({
+        'lyric': '[ti:Test]\n[00:01.2][00:03.450]Repeated\n[00:02.00]Middle',
+        'tlyric': '[00:01.20]翻译',
+      });
+      expect(lyrics.lines.map((line) => line.time.inMilliseconds), [
+        1200,
+        2000,
+        3450,
+      ]);
+      expect(lyrics.lines.first.translation, '翻译');
+      expect(lyrics.indexAt(const Duration(milliseconds: 999)), -1);
+      expect(lyrics.indexAt(const Duration(seconds: 4)), 2);
+      expect(lyrics.indexAt(const Duration(milliseconds: 1500)), 0);
+      expect(
+        Lyrics.parse({'lyric': '[ti:Test]\nPlain lyric'}).plain,
+        'Plain lyric',
+      );
+      expect(Lyrics.parse({}).lines, isEmpty);
+    },
+  );
 }

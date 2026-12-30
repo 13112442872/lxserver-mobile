@@ -18,6 +18,8 @@ String? publicArtworkUrl(String value) {
 }
 
 Map<String, dynamic> songSnapshotData(Song song) => {
+  if (song.alternates.isNotEmpty)
+    '_mobileAlternates': song.alternates.map(songSnapshotData).toList(),
   if (publicArtworkUrl(song.image) != null) 'img': song.image,
   for (final key in [
     'name',
