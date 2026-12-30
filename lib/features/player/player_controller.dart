@@ -172,6 +172,38 @@ class PlayerController extends ChangeNotifier {
   Session? _session;
   bool resolving = false;
   bool playing = false;
+  bool _wantsAudio = false;
+  final _brokenStreams = <(MusicSource, String)>{};
+
+  // A decoder can fail after setUrl succeeded. Resume at the last position,
+  // never retry a failed platform/tier in this play, and never revive a pause.
+  bool _recoverStream() {
+    final song = current, session = _session, quality = requestedQuality;
+    if (!_wantsAudio ||
+        song == null ||
+        session == null ||
+        quality == null ||
+        song.alternates.isEmpty ||
+        loading ||
+        _needsResume) {
+      return false;
+    }
+    final platform = audioPlatform ?? song.source;
+    if (!_brokenStreams.add((platform, quality))) return false;
+    cache.invalidateUrl(cache.scope(session), song, quality);
+    unawaited(
+      play(
+        session,
+        song,
+        queueEntry: _queue[index],
+        quality: quality,
+        resumePosition: position,
+        recoverStream: true,
+      ),
+    );
+    return true;
+  }
+
   Duration position = Duration.zero;
   Duration duration = Duration.zero;
   String? error;
@@ -236,6 +268,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _pause() async {
+    _wantsAudio = false;
     final generation = _generation;
     playing = false;
     try {
@@ -248,6 +281,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _cancelLoad() async {
+    _wantsAudio = false;
     ++_generation;
     ++_lyricVersion;
     loadingLyrics = false;
@@ -342,6 +376,8 @@ class PlayerController extends ChangeNotifier {
         if (song != null && session != null && requestedQuality != null) {
           cache.invalidateUrl(cache.scope(session), song, requestedQuality!);
         }
+        if (_recoverStream()) return;
+        _wantsAudio = false;
         error = '音频加载失败，请重试或切换平台';
         playing = false;
         notifyListeners();
@@ -355,10 +391,13 @@ class PlayerController extends ChangeNotifier {
     Song song, {
     List<Song>? songs,
     Song? queueEntry,
+    bool recoverStream = false,
     String? quality,
     Duration? resumePosition,
   }) async {
     if (sleepTimer.active && sleepTimer.check()) return;
+    if (!recoverStream) _brokenStreams.clear();
+    _wantsAudio = false;
     final previousDuration = duration;
     _advancing = false;
     playing = false;
@@ -415,6 +454,7 @@ class PlayerController extends ChangeNotifier {
           <String>{};
       final resource = await loadWithQualityFallback(
         recoverPlaybackConnection: true,
+        failedStreams: Set.of(_brokenStreams),
         preferredLocalQualities: quality == null
             ? {
                 preferredQuality,
@@ -733,9 +773,12 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     playing = true;
+    _wantsAudio = true;
     unawaited(
       audio.play().catchError((Object _) {
         if (generation == _generation && playing) {
+          if (_recoverStream()) return;
+          _wantsAudio = false;
           playing = false;
           error = '播放失败，请重试';
           notifyListeners();
@@ -759,7 +802,11 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     if (error != null && _session != null) {
-      await play(_session!, current!);
+      await play(
+        _session!,
+        current!,
+        queueEntry: _oneTimeSource == null ? null : _queue[index],
+      );
       return;
     }
     if (playing) return _pause();
@@ -838,10 +885,12 @@ class PlayerController extends ChangeNotifier {
   }
 
   int enqueueNext(Session session, Iterable<Song> songs) {
-    final active = current;
+    final active = current == null ? null : _queue[index];
     final chosen = <String, Song>{};
     for (final song in songs) {
-      if (song.id != active?.id) chosen.putIfAbsent(song.id, () => song);
+      if (song.id != active?.id && song.id != _oneTimeSource?.id) {
+        chosen.putIfAbsent(song.id, () => song);
+      }
     }
     if (chosen.isEmpty) return 0;
     _session = session;
@@ -912,6 +961,7 @@ class PlayerController extends ChangeNotifier {
     _needsResume = false;
     ++_generation;
     _oneTimeSource = null;
+    _wantsAudio = false;
     cache.clear();
     ++_lyricVersion;
     lyrics = const Lyrics([], '');

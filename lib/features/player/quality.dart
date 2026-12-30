@@ -314,6 +314,7 @@ Future<PlaybackResource?> loadWithQualityFallback({
   Future<PlaybackResource> Function(Song, String, List<String>)? resolveMember,
   Duration recoveryBudget = const Duration(seconds: 30),
   int maxResolutions = 4,
+  Set<(MusicSource, String)> failedStreams = const {},
 }) async {
   Object? failure;
   final watch = Stopwatch()..start();
@@ -341,7 +342,9 @@ Future<PlaybackResource?> loadWithQualityFallback({
   }
 
   final grouped = resolveMember != null && song.alternates.isNotEmpty;
-  final remembered = cache?.successful(scope, song, preference: preference);
+  final remembered = failedStreams.isNotEmpty
+      ? null
+      : cache?.successful(scope, song, preference: preference);
   final supported = QualityPolicy.selectable(song).map((q) => q.id).toSet();
   final working = remembered != null && supported.contains(remembered)
       ? remembered
@@ -402,6 +405,10 @@ Future<PlaybackResource?> loadWithQualityFallback({
       final target = !advertised.contains(quality) && advertised.contains(alias)
           ? alias
           : quality;
+      if (failedStreams.contains((member.source, target)) ||
+          failedStreams.contains((member.source, quality))) {
+        continue;
+      }
       if (!QualityPolicy.selectable(item).any((q) => q.id == quality)) continue;
       try {
         final candidate = await resolveMember!(item, target, const []).timeout(
@@ -453,6 +460,11 @@ Future<PlaybackResource?> loadWithQualityFallback({
       throw const ApiFailure('播放准备超时，请重试', kind: FailureKind.network);
     }
     try {
+      if (grouped && failedStreams.isNotEmpty) {
+        final result = await tryGroup(quality);
+        if (result != null || !isCurrent()) return result;
+        continue;
+      }
       if (!localFirst && localFile != null) {
         final local = await tryLocal(quality);
         if (local != null) return local;
