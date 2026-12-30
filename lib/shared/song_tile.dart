@@ -17,7 +17,9 @@ class SongTile extends StatelessWidget {
     this.onSelect,
     this.reorderHandle,
     this.selectionEnabled = true,
+    this.sourceBadge,
   });
+  final Widget? sourceBadge;
   final Song song;
   final bool? selected;
   final VoidCallback? onSelect;
@@ -45,14 +47,14 @@ class SongTile extends StatelessWidget {
               child: Material(
                 color: Colors.black45,
                 child: IconButton(
-                  tooltip: player.playing ? '暂停当前歌曲' : '继续播放当前歌曲',
+                  tooltip: player.loading ? '取消加载' : player.playing ? '暂停当前歌曲' : '继续播放当前歌曲',
                   onPressed: onSelect == null
                       ? () => player.toggle()
                       : selectionEnabled
                       ? onSelect
                       : null,
                   icon: Icon(
-                    player.playing
+                    player.loading ? Icons.close_rounded : player.playing
                         ? Icons.pause_rounded
                         : Icons.play_arrow_rounded,
                     color: Colors.white,
@@ -100,7 +102,7 @@ class SongTile extends StatelessWidget {
             controller.localMedia,
           ]),
           builder: (context, _) =>
-              SongMetadata(controller: controller, song: song),
+              SongMetadata(controller: controller, song: song, sourceBadge: sourceBadge),
         ),
       ),
       onTap: onSelect == null

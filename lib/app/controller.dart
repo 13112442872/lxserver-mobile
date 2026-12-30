@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../core/lx_api.dart';
+import '../core/song_merge.dart';
 import '../core/session_store.dart';
 import '../core/page_window.dart';
 import '../core/browse_snapshot.dart';
@@ -48,7 +49,12 @@ class AppController extends ChangeNotifier {
     localMedia.addListener(player.refreshQualityAvailability);
     library = LibraryController(this.api, expire);
     discovery = DiscoveryController(this.api, expire);
-    entitySearch = EntitySearchController(this.api, expire);
+    entitySearch = EntitySearchController(
+      this.api,
+      expire,
+      availableSources: () => entitySources,
+      mergePriority: () => mergePriority,
+    );
     entitySearch.addListener(notifyListeners);
     addListener(_scheduleBrowseState);
     discovery.addListener(_scheduleBrowseState);
@@ -146,15 +152,9 @@ class AppController extends ChangeNotifier {
           hasMore: result.hasMore,
         );
       }
-      final length = buckets.values.fold<int>(
-        0,
-        (n, v) => v.length > n ? v.length : n,
-      );
-      final items = [
-        for (var i = 0; i < length; i++)
-          for (final platform in targets)
-            if (i < buckets[platform]!.length) buckets[platform]![i],
-      ];
+      final items = combined
+          ? mergeSongs([], buckets, query, mergePriority)
+          : buckets[selected]!;
       _restoreSongSearch({
         'source': selected.name,
         'aggregate': combined,
@@ -252,7 +252,7 @@ class AppController extends ChangeNotifier {
       'keyword': keyword,
       'kind': entitySearch.kind.name,
       'entityKeyword': entitySearch.keyword,
-      'entitySource': entitySearch.source.name,
+      ...entitySearch.platformPreferences,
       'playlistKeyword': discovery.keyword,
       'tag': discovery.tag,
       'tagName': discovery.tagName,
@@ -305,12 +305,7 @@ class AppController extends ChangeNotifier {
         SearchKind.values.where((k) => k.name == value['kind']).firstOrNull ??
         SearchKind.song;
     entitySearch.keyword = text('entityKeyword');
-    entitySearch.source =
-        entitySources
-            .where((s) => s.name == value['entitySource'])
-            .firstOrNull ??
-        entitySources.firstOrNull ??
-        MusicSource.wy;
+    entitySearch.restorePlatforms(value);
     discovery.keyword = text('playlistKeyword');
     discovery.tag = text('tag');
     discovery.tagName = text('tagName').isEmpty ? '全部分类' : text('tagName');
@@ -477,23 +472,30 @@ class AppController extends ChangeNotifier {
   Future<void> selectSearchKind(SearchKind kind, String query) async {
     final active = session;
     if (active == null) return;
-    final candidate = entitySearch.kind == SearchKind.song
-        ? source
-        : entitySearch.source;
-    final platform = entitySources.contains(candidate)
-        ? candidate
-        : (entitySources.firstOrNull ?? MusicSource.wy);
-    if (kind == SearchKind.song) {
-      await entitySearch.select(active, kind, platform, query);
-      if (query.trim().isNotEmpty) await search(query);
-    } else if (entitySources.isNotEmpty) {
-      await entitySearch.select(active, kind, platform, query);
-    } else {
-      entitySearch.clear();
-      entitySearch.kind = kind;
-      entitySearch.keyword = query.trim();
-      notifyListeners();
+    await entitySearch.selectKind(active, kind, query);
+    if (kind == SearchKind.song && query.trim().isNotEmpty) await search(query);
+  }
+
+  List<MusicSource> mergePriority = MusicSource.values;
+  Future<void> setMergePriority(List<MusicSource> order) async {
+    if (order.toSet().length != MusicSource.values.length ||
+        order.length != MusicSource.values.length) {
+      return;
     }
+    mergePriority = List.unmodifiable(order);
+    if (aggregate && songs.isNotEmpty) {
+      songs = songs.map((s) {
+        final members = [s, ...s.alternates]
+          ..sort(
+            (a, b) =>
+                order.indexOf(a.source).compareTo(order.indexOf(b.source)),
+          );
+        return members.first.withAlternates(members.sublist(1));
+      }).toList();
+    }
+    entitySearch.rerank();
+    notifyListeners();
+    await _savePlatforms();
   }
 
   Session? session;
@@ -509,6 +511,7 @@ class AppController extends ChangeNotifier {
   Future<void> _platformWrites = Future.value();
   Future<void> _savePlatforms() {
     final value = {
+      'priority': mergePriority.map((e) => e.name).toList(),
       'search': aggregate ? 'all' : source.name,
       'discovery': discovery.aggregate ? 'all' : discovery.source.name,
     };
@@ -614,7 +617,14 @@ class AppController extends ChangeNotifier {
       final savedSource = MusicSource.values
           .where((v) => v.name == selection['search'])
           .firstOrNull;
-      aggregate = selection['search'] == 'all';
+      aggregate = savedSource == null;
+      final order = selection['priority'];
+      if (order is List) {
+        mergePriority = {
+          ...order.map(MusicSource.fromCode).whereType<MusicSource>(),
+          ...MusicSource.values,
+        }.toList();
+      }
       source = savedSource ?? MusicSource.wy;
       final savedDiscovery = MusicSource.values
           .where((v) => v.name == selection['discovery'])
@@ -831,21 +841,12 @@ class AppController extends ChangeNotifier {
     } finally {
       if (version == _capabilityVersion) {
         checkingSources = false;
-        if (entitySearch.kind != SearchKind.song) {
-          if (entitySources.isEmpty) {
-            entitySearch.clear();
-          } else if (!entitySources.contains(entitySearch.source)) {
-            unawaited(
-              entitySearch.select(
-                active,
-                entitySearch.kind,
-                entitySources.first,
-                entitySearch.keyword,
-              ),
-            );
-          } else if (reloadResults && entitySearch.keyword.isNotEmpty) {
-            unawaited(entitySearch.search(active, entitySearch.keyword));
-          }
+        if (entitySearch.kind != SearchKind.song && session == active) {
+          await entitySearch.refreshSources(
+            active,
+            reloadResults: reloadResults,
+          );
+          if (version != _capabilityVersion) return;
         }
         notifyListeners();
         if (reloadResults &&
@@ -882,7 +883,19 @@ class AppController extends ChangeNotifier {
     await saved;
   }
 
-  Future<void> search(String value, {bool more = false}) async {
+  List<MusicSource> get failedSearchSources => sourceFailures.keys.toList();
+  Future<void> retrySearchSource(MusicSource platform) async {
+    if (!aggregate || searching || !sourceFailures.containsKey(platform)) {
+      return;
+    }
+    await api.refreshBrowse(() => search(keyword, more: true, retry: platform));
+  }
+
+  Future<void> search(
+    String value, {
+    bool more = false,
+    MusicSource? retry,
+  }) async {
     final active = session;
     if (active == null || value.trim().isEmpty || (more && searching)) return;
     final retained = !more && api.refreshingBrowse ? List.of(songs) : null;
@@ -915,65 +928,64 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final previous = List<Song>.of(songs);
+    final received = <MusicSource, List<Song>>{};
     if (!more) _more.addAll(targets);
+    if (retry != null) _more.add(retry);
     unawaited(refreshServerFiles());
     searching = true;
     searchError = null;
     notifyListeners();
     await Future.wait(
-      targets.where(_more.contains).map((platform) async {
-        try {
-          final nextPage = (_pages[platform] ?? 0) + 1;
-          final result = await api.browseQuery(
-            () => version == _searchVersion && session == active,
-            () => api.search(active, keyword, platform, nextPage),
-          );
-          if (version != _searchVersion) return;
-          if (!aggregate) {
-            _searchWindow.add(
-              nextPage,
-              result.songs,
-              total: result.total,
-              size: result.pageSize,
-              hasMore: result.hasMore,
-            );
-          }
-          if (!api.readingCachedBrowseOnly) offlineMode = false;
-          final bucket = _buckets.putIfAbsent(platform, () => []);
-          final ids = bucket.map((s) => s.id).toSet();
-          final fresh = result.songs.where((s) => ids.add(s.id)).toList();
-          bucket.addAll(fresh);
-          if (!aggregate) _buckets[platform] = _searchWindow.all;
-          _pages[platform] = nextPage;
-          if (!result.hasMore || fresh.isEmpty) _more.remove(platform);
-          sourceFailures.remove(platform);
-        } on ApiFailure catch (e) {
-          if (version != _searchVersion) return;
-          sourceFailures[platform] = e.message;
-          if (e.unauthorized) expire();
-        } catch (_) {
-          if (version == _searchVersion) sourceFailures[platform] = '搜索失败';
-        }
-        if (version == _searchVersion) {
-          songs = [];
-          final length = _buckets.values.fold(
-            0,
-            (max, list) => list.length > max ? list.length : max,
-          );
-          for (var i = 0; i < length; i++) {
-            for (final platform in targets) {
-              final bucket = _buckets[platform] ?? [];
-              if (i < bucket.length) songs.add(bucket[i]);
+      targets
+          .where((p) => _more.contains(p) && (retry == null || p == retry))
+          .toList()
+          .map((platform) async {
+            try {
+              final nextPage = (_pages[platform] ?? 0) + 1;
+              final result = await api.browseQuery(
+                () => version == _searchVersion && session == active,
+                () => api.search(active, keyword, platform, nextPage),
+              );
+              if (version != _searchVersion) return;
+              if (!aggregate) {
+                _searchWindow.add(
+                  nextPage,
+                  result.songs,
+                  total: result.total,
+                  size: result.pageSize,
+                  hasMore: result.hasMore,
+                );
+              }
+              if (!api.readingCachedBrowseOnly) offlineMode = false;
+              final bucket = _buckets.putIfAbsent(platform, () => []);
+              final ids = bucket.map((s) => s.id).toSet();
+              final fresh = result.songs.where((s) => ids.add(s.id)).toList();
+              bucket.addAll(fresh);
+              received[platform] = fresh;
+              if (!aggregate) _buckets[platform] = _searchWindow.all;
+              _pages[platform] = nextPage;
+              if (!result.hasMore || fresh.isEmpty) _more.remove(platform);
+              sourceFailures.remove(platform);
+            } on ApiFailure catch (e) {
+              if (version != _searchVersion) return;
+              sourceFailures[platform] = e.message;
+              if (e.unauthorized) expire();
+            } catch (_) {
+              if (version == _searchVersion) sourceFailures[platform] = '搜索失败';
             }
-          }
-          hasMore = _more.isNotEmpty;
-          searchError = sourceFailures.isEmpty
-              ? null
-              : '暂时无法搜索：${sourceFailures.keys.map((s) => s.label).join('、')}。可重试其他结果不受影响。';
-          localMedia.updateArtwork(songs);
-          notifyListeners();
-        }
-      }),
+            if (version == _searchVersion) {
+              songs = aggregate
+                  ? mergeSongs(previous, received, keyword, mergePriority)
+                  : _searchWindow.all;
+              hasMore = _more.any((p) => !sourceFailures.containsKey(p));
+              searchError = sourceFailures.isEmpty
+                  ? null
+                  : '暂时无法搜索：${sourceFailures.keys.map((s) => s.label).join('、')}。可重试其他结果不受影响。';
+              localMedia.updateArtwork(songs);
+              notifyListeners();
+            }
+          }),
     );
     if (version == _searchVersion) {
       if (retained != null && songs.isEmpty && sourceFailures.isNotEmpty) {
@@ -992,7 +1004,7 @@ class AppController extends ChangeNotifier {
         hasMore = oldHasMore;
       }
       searching = false;
-      page++;
+      if (retry == null) page++;
       notifyListeners();
     }
   }

@@ -7,6 +7,8 @@ import '../../core/lx_api.dart';
 import '../../shared/music_badge.dart';
 import '../../shared/app_modal.dart';
 import 'music_entity.dart';
+import 'entity_merge.dart';
+import 'search_sources.dart';
 import 'entity_detail_screen.dart';
 import 'album_card.dart';
 import 'artist_card.dart';
@@ -14,7 +16,7 @@ import 'artist_card.dart';
 void openEntity(BuildContext context, AppController c, MusicEntity entity) {
   Navigator.push(
     context,
-    browseRoute(EntityDetailScreen(controller: c, entity: entity)),
+    browseRoute(EntityDetailScreen(controller: c, entity: entity.primary)),
   );
 }
 
@@ -85,7 +87,7 @@ class EntityGrid extends StatelessWidget {
       final width =
           (constraints.crossAxisExtent - 28 - 12 * (columns - 1)) / columns;
       final albumGrid = items.firstOrNull?.artist == false;
-      final hasDates = items.any((e) => e.date.isNotEmpty);
+      final hasDates = albumGrid && items.any((e) => entitySummary(e).date.isNotEmpty);
       return SliverPadding(
         padding: const EdgeInsets.fromLTRB(14, 4, 14, 18),
         sliver: SliverGrid.builder(

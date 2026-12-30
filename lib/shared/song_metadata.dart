@@ -15,7 +15,9 @@ class SongMetadata extends StatelessWidget {
     required this.song,
     this.showSinger = true,
     this.showCurrentQuality = false,
+    this.sourceBadge,
   });
+  final Widget? sourceBadge;
   final AppController controller;
   final Song song;
   final bool showSinger;
@@ -48,7 +50,7 @@ class SongMetadata extends StatelessWidget {
               advertised?.label;
     final cached = controller.localMedia.badge(song);
     final badges = <Widget>[
-      MusicBadge(
+      sourceBadge ?? MusicBadge(
         song.sourceLabel,
         tone: song.isOnline ? MusicBadge.source(song.source) : BadgeTone.gray,
       ),
@@ -100,7 +102,7 @@ class SongMetadata extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (MediaQuery.textScalerOf(context).scale(10) > 13 ||
-            constraints.maxWidth < 150) {
+            constraints.maxWidth < (sourceBadge == null ? 150 : 190)) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

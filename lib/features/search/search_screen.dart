@@ -7,7 +7,7 @@ import '../../app/theme.dart';
 import '../../core/lx_api.dart';
 import '../../core/page_window.dart';
 import '../../shared/song_tile.dart';
-import '../../shared/platform_filters.dart';
+import 'search_sources.dart';
 import '../../shared/result_pagination.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -87,6 +87,26 @@ class _SearchScreenState extends State<SearchScreen>
     }
   }
 
+  Widget? _sourceBadge(Song song) {
+    if (song.alternates.isEmpty) return null;
+    final c = widget.controller;
+    final session = c.session;
+    return SourcePicker<Song>(
+      title: '选择播放来源',
+      members: [song, ...song.alternates],
+      platform: (s) => s.source,
+      describe: (s) => [s.name, s.singer, s.album, s.interval].where((v) => v.isNotEmpty).join(' · '),
+      onSelected: (choice) {
+        if (!mounted || session == null || session != c.session) return;
+        final index = c.songs.indexOf(song);
+        if (index < 0) return;
+        final selected = song.preferSource(choice.source);
+        final queue = List<Song>.of(c.songs)..[index] = selected;
+        c.player.play(session, selected, songs: queue);
+      },
+    );
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -141,11 +161,13 @@ class _SearchScreenState extends State<SearchScreen>
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverToBoxAdapter(
-                  child: PlatformFilters(
+                  child: SearchSources(
                     scrollKey: const ValueKey('search-platforms'),
                     sources: c.availableSources,
                     selected: c.aggregate ? null : c.source,
-                    onSelected: (source) => !c.aggregate && c.source == source
+                    failures: c.failedSearchSources,
+                    retry: c.searching ? null : c.retrySearchSource,
+                    onSelected: (source) => source == null
                         ? c.selectAggregate()
                         : c.changeSource(source),
                   ),
@@ -206,6 +228,7 @@ class _SearchScreenState extends State<SearchScreen>
                     itemCount: visible.length,
                     itemBuilder: (_, index) => SongTile(
                       song: visible[index],
+                      sourceBadge: c.aggregate ? _sourceBadge(visible[index]) : null,
                       controller: c,
                       queue: c.songs,
                     ),

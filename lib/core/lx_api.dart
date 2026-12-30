@@ -124,25 +124,41 @@ class Song {
   // Grouping is client state, not part of the provider request or library entry.
   late final List<Song> alternates = List.unmodifiable(_members);
   Iterable<Song> get _members sync* {
-    final rows=raw['_mobileAlternates'];
+    final rows = raw['_mobileAlternates'];
     if (rows is! List) return;
-    final seen={source};
-    for(final row in rows.whereType<Map>()) {
-      final platform=MusicSource.fromCode(row['source']);
-      if(platform==null || !seen.add(platform)) continue;
-      yield Song(Map<String,dynamic>.from(row)..remove('_mobileAlternates'), platform, freshQualityMetadata:freshQualityMetadata);
+    final seen = {source};
+    for (final row in rows.whereType<Map>()) {
+      final platform = MusicSource.fromCode(row['source']);
+      if (platform == null || !seen.add(platform)) continue;
+      yield Song(
+        Map<String, dynamic>.from(row)..remove('_mobileAlternates'),
+        platform,
+        freshQualityMetadata: freshQualityMetadata,
+      );
     }
   }
-  Map<String,dynamic> get primaryData => Map<String,dynamic>.of(raw)..remove('_mobileAlternates');
-  Song withAlternates(List<Song> others) => Song({
-    ...primaryData,
-    if(others.isNotEmpty) '_mobileAlternates': others.map((e)=>e.primaryData).toList(),
-  }, source, freshQualityMetadata:freshQualityMetadata);
+
+  Map<String, dynamic> get primaryData =>
+      Map<String, dynamic>.of(raw)..remove('_mobileAlternates');
+  Song withAlternates(List<Song> others) => Song(
+    {
+      ...primaryData,
+      if (others.isNotEmpty)
+        '_mobileAlternates': others.map((e) => e.primaryData).toList(),
+    },
+    source,
+    freshQualityMetadata: freshQualityMetadata,
+  );
   Song preferSource(MusicSource platform) {
-    if(platform==source) return this;
-    final selected=alternates.where((s)=>s.source==platform).firstOrNull;
-    return selected?.withAlternates([this,...alternates.where((s)=>s.source!=platform)]) ?? this;
+    if (platform == source) return this;
+    final selected = alternates.where((s) => s.source == platform).firstOrNull;
+    return selected?.withAlternates([
+          this,
+          ...alternates.where((s) => s.source != platform),
+        ]) ??
+        this;
   }
+
   static Map<String, dynamic> _normalize(
     Map<String, dynamic> data,
     MusicSource fallback,
@@ -756,8 +772,19 @@ class LxApi {
 
   // The aggregate already contains verified matching recordings. Avoid a
   // second fuzzy server search and keep provider exclusion lists per platform.
-  Future<PlaybackResource> resolveMember(Session session, Song member, String quality, List<String> excluded) =>
-    _resolvePlatform(session, member, quality, quality, excluded, allowServerSwitch:false);
+  Future<PlaybackResource> resolveMember(
+    Session session,
+    Song member,
+    String quality,
+    List<String> excluded,
+  ) => _resolvePlatform(
+    session,
+    member,
+    quality,
+    quality,
+    excluded,
+    allowServerSwitch: false,
+  );
 
   Future<PlaybackResource> resolvePlayback(
     Session s,
@@ -874,20 +901,22 @@ class LxApi {
     List<String> excludeApiSources, {
     bool allowServerSwitch = true,
   }) async {
-    final data = await _requestJson(
-      s.server,
-      '/api/music/url',
-      session: s,
-      method: 'POST',
-      timeout: const Duration(seconds: 20),
-      body: {
-        'songInfo': song.primaryData,
-        'quality': targetQuality,
-        if (allowServerSwitch) 'mobileCrossPlatform': true,
-        'enableAutoSwitchApiSource': true,
-        'excludeApiSources': excludeApiSources,
-      },
-    ) as Map<String, dynamic>;
+    final data =
+        await _requestJson(
+              s.server,
+              '/api/music/url',
+              session: s,
+              method: 'POST',
+              timeout: const Duration(seconds: 20),
+              body: {
+                'songInfo': song.primaryData,
+                'quality': targetQuality,
+                if (allowServerSwitch) 'mobileCrossPlatform': true,
+                'enableAutoSwitchApiSource': true,
+                'excludeApiSources': excludeApiSources,
+              },
+            )
+            as Map<String, dynamic>;
     final value = data['url'];
     if (value is! String || value.isEmpty) {
       throw const ApiFailure('服务器没有返回播放地址');

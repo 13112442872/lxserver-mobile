@@ -32,7 +32,9 @@ class EqualFilterRow extends StatelessWidget {
     required this.selectedIndex,
     required this.onSelected,
     this.scrollKey,
+    this.compact = false,
   });
+  final bool compact;
   final List<String> labels;
   final int selectedIndex;
   final ValueChanged<int>? onSelected;
@@ -56,7 +58,7 @@ class EqualFilterRow extends StatelessWidget {
               textScaler: MediaQuery.textScalerOf(context),
               maxLines: 1,
             )..layout();
-            final width = painter.width + 24;
+            final width = painter.width + (compact ? 14 : 24);
             if (width > minWidth) minWidth = width;
             painter.dispose();
           }
@@ -85,7 +87,7 @@ class EqualFilterRow extends StatelessWidget {
                       ),
                       labelStyle: style,
                       labelPadding: EdgeInsets.zero,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 10),
                       selected: selectedIndex == i,
                       showCheckmark: false,
                       visualDensity: VisualDensity.compact,

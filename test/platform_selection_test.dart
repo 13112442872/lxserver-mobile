@@ -70,7 +70,7 @@ void main() {
       });
       final c = controller();
       await c.restore();
-      expect(c.aggregate, false);
+      expect(c.aggregate, true);
       expect(c.source, MusicSource.wy);
       expect(c.discovery.source, MusicSource.wy);
       expect(c.authError, isNull);
@@ -95,7 +95,7 @@ void main() {
   });
 
   testWidgets(
-    'Search toggles selected platform off and both rows omit extra action buttons',
+    'Search uses explicit aggregate tab and both rows omit extra action buttons',
     (tester) async {
       final c = controller();
       await c.restore();
@@ -120,6 +120,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.aggregate, false);
       await tester.tap(find.widgetWithText(ChoiceChip, '酷我'));
+      await tester.pumpAndSettle();
+      expect(c.aggregate, false);
+      await tester.tap(find.widgetWithText(ChoiceChip, '聚合'));
       await tester.pumpAndSettle();
       expect(c.aggregate, true);
       await tester.tap(

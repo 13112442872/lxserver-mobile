@@ -217,9 +217,7 @@ void showQueue(BuildContext context, PlayerController player) {
                                 ),
                               IconButton(
                                 tooltip: '移出队列',
-                                onPressed: player.resolving
-                                    ? null
-                                    : () => player.remove(i),
+                                onPressed: () => player.remove(i),
                                 icon: const Icon(
                                   Icons.close_rounded,
                                   size: 20,
@@ -228,7 +226,6 @@ void showQueue(BuildContext context, PlayerController player) {
                               ),
                             ],
                           ),
-                          enabled: !player.resolving,
                           onTap: () => player.select(i),
                         );
                       },
@@ -247,23 +244,28 @@ class PlayButton extends StatelessWidget {
   final bool large;
   @override
   Widget build(BuildContext context) => IconButton.filled(
-    tooltip: player.error != null
+    tooltip: player.loading ? '取消加载' : player.error != null
         ? '重试播放'
         : player.playing
         ? '暂停'
         : '播放',
-    onPressed: player.resolving ? null : player.toggle,
+    onPressed: player.toggle,
     style: IconButton.styleFrom(
       backgroundColor: lxGreen,
       foregroundColor: Colors.white,
       fixedSize: Size.square(large ? 76 : 44),
       shape: const CircleBorder(),
     ),
-    icon: player.resolving
-        ? const SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(strokeWidth: 2, color: lxGreen),
+    icon: player.loading
+        ? SizedBox.square(
+            dimension: large ? 40 : 24,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                Icon(Icons.close_rounded, size: large ? 28 : 18),
+              ],
+            ),
           )
         : player.error != null
         ? Icon(Icons.refresh_rounded, size: large ? 38 : 24)
