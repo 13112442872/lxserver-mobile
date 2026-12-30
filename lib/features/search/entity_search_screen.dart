@@ -124,7 +124,10 @@ class _EntitySearchScreenState extends State<EntitySearchScreen>
                       sources: c.entitySources,
                       selected: d.aggregate ? null : d.source,
                       failures: d.failedSources,
-                      retry: session == null || d.loading ? null : (platform) => d.retrySearchSource(session, platform),
+                      retry: session == null || d.loading
+                          ? null
+                          : (platform) =>
+                                d.retrySearchSource(session, platform),
                       onSelected: (source) {
                         if (session != null) {
                           d.select(session, d.kind, source, d.keyword);

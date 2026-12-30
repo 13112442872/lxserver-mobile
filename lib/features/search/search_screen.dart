@@ -95,7 +95,12 @@ class _SearchScreenState extends State<SearchScreen>
       title: '选择播放来源',
       members: [song, ...song.alternates],
       platform: (s) => s.source,
-      describe: (s) => [s.name, s.singer, s.album, s.interval].where((v) => v.isNotEmpty).join(' · '),
+      describe: (s) => [
+        s.name,
+        s.singer,
+        s.album,
+        s.interval,
+      ].where((v) => v.isNotEmpty).join(' · '),
       onSelected: (choice) {
         if (!mounted || session == null || session != c.session) return;
         final index = c.songs.indexOf(song);
@@ -228,7 +233,9 @@ class _SearchScreenState extends State<SearchScreen>
                     itemCount: visible.length,
                     itemBuilder: (_, index) => SongTile(
                       song: visible[index],
-                      sourceBadge: c.aggregate ? _sourceBadge(visible[index]) : null,
+                      sourceBadge: c.aggregate
+                          ? _sourceBadge(visible[index])
+                          : null,
                       controller: c,
                       queue: c.songs,
                     ),

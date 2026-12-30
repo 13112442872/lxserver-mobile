@@ -12,8 +12,11 @@ DateTime nextLocalTime(DateTime now, int hour, int minute) {
 /// Session-only. Recompute from the deadline, not the number of timer ticks:
 /// callbacks may be coalesced while the app is in the background.
 class SleepTimer extends ChangeNotifier {
-  SleepTimer({required this.pause, required this.setGain, DateTime Function()? now})
-    : _now = now ?? DateTime.now;
+  SleepTimer({
+    required this.pause,
+    required this.setGain,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
 
   final DateTime Function() _now;
   final VoidCallback pause;

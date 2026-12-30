@@ -22,26 +22,31 @@ class SearchSources extends StatelessWidget {
   final Key? scrollKey;
 
   @override
-  Widget build(BuildContext context) => Column(children: [
-    EqualFilterRow(
-      labels: ['聚合', for (final source in sources) source.label],
-      compact: true,
-      selectedIndex: selected == null ? 0 : sources.indexOf(selected!) + 1,
-      scrollKey: scrollKey,
-      onSelected: (i) {
-        final value = i == 0 ? null : sources[i-1];
-        if (value != selected) onSelected(value);
-      },
-    ),
-    if (selected == null && failures.isNotEmpty)
-      Wrap(children: [for (final platform in failures)
-        TextButton.icon(
-          icon: const Icon(Icons.refresh, size: 16),
-          label: Text('${platform.label}失败 · 重试'),
-          onPressed: retry == null ? null : () => retry!(platform),
+  Widget build(BuildContext context) => Column(
+    children: [
+      EqualFilterRow(
+        labels: ['聚合', for (final source in sources) source.label],
+        compact: true,
+        selectedIndex: selected == null ? 0 : sources.indexOf(selected!) + 1,
+        scrollKey: scrollKey,
+        onSelected: (i) {
+          final value = i == 0 ? null : sources[i - 1];
+          if (value != selected) onSelected(value);
+        },
+      ),
+      if (selected == null && failures.isNotEmpty)
+        Wrap(
+          children: [
+            for (final platform in failures)
+              TextButton.icon(
+                icon: const Icon(Icons.refresh, size: 16),
+                label: Text('${platform.label}失败 · 重试'),
+                onPressed: retry == null ? null : () => retry!(platform),
+              ),
+          ],
         ),
-      ]),
-  ]);
+    ],
+  );
 }
 
 class SourcePicker<T> extends StatelessWidget {
@@ -72,19 +77,30 @@ class SourcePicker<T> extends StatelessWidget {
             title: title,
             builder: (sheet) => ListView(
               shrinkWrap: true,
-              children: [for (final item in members)
-                ListTile(
-                  leading: MusicBadge(platform(item).label, tone: MusicBadge.source(platform(item))),
-                  title: Text(describe(item), maxLines: 2, overflow: TextOverflow.ellipsis),
-                  selected: item == members.first,
-                  onTap: () => Navigator.pop(sheet, item),
-                ),
+              children: [
+                for (final item in members)
+                  ListTile(
+                    leading: MusicBadge(
+                      platform(item).label,
+                      tone: MusicBadge.source(platform(item)),
+                    ),
+                    title: Text(
+                      describe(item),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: item == members.first,
+                    onTap: () => Navigator.pop(sheet, item),
+                  ),
               ],
             ),
           );
           if (context.mounted && choice != null) onSelected(choice);
         },
-        child: MusicBadge('${source.label} +${members.length-1}', tone: MusicBadge.source(source)),
+        child: MusicBadge(
+          '${source.label} +${members.length - 1}',
+          tone: MusicBadge.source(source),
+        ),
       ),
     );
   }

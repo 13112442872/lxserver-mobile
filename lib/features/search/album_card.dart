@@ -5,6 +5,7 @@ import '../../app/theme.dart';
 import '../../shared/song_art.dart';
 import '../../shared/card_favorite_button.dart';
 import 'entity_widgets.dart';
+import 'entity_merge.dart';
 import 'music_entity.dart';
 
 class AlbumCard extends StatelessWidget {
@@ -16,6 +17,7 @@ class AlbumCard extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller.library,
     builder: (context, _) {
+      final info = entitySummary(entity);
       final saved = controller.library.isEntityFavorite(entity.favorite, false);
       return Material(
         color: Colors.white,
@@ -36,7 +38,7 @@ class AlbumCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       SongArt(
-                        url: entity.image,
+                        url: info.image,
                         size: constraints.maxWidth,
                         borderRadius: 0,
                       ),
@@ -73,10 +75,10 @@ class AlbumCard extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      if (entity.date.isNotEmpty) ...[
+                      if (info.date.isNotEmpty) ...[
                         const SizedBox(height: 4),
                         Text(
-                          entity.date,
+                          info.date,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -92,7 +94,7 @@ class AlbumCard extends StatelessWidget {
                         children: [
                           Expanded(
                             child: Text(
-                              entity.singer,
+                              info.singer,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -105,7 +107,7 @@ class AlbumCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          EntityBadge(source: entity.source),
+                          entitySourceBadge(context, controller, entity),
                         ],
                       ),
                     ],

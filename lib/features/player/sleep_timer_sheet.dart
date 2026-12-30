@@ -34,8 +34,14 @@ class SleepTimerButton extends StatelessWidget {
                     height: 16,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(timer.label,
-                        style: const TextStyle(fontSize: 11, color: lxGreen, fontWeight: FontWeight.w700)),
+                      child: Text(
+                        timer.label,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: lxGreen,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -56,14 +62,22 @@ enum _Choice { duration, custom, clock, end }
 
 class _SleepSheetState extends State<_SleepSheet> {
   SleepTimer get timer => widget.timer;
-  late _Choice choice = timer.atEnd ? _Choice.end : timer.active ? _Choice.clock : _Choice.duration;
-  late TimeOfDay time = TimeOfDay.fromDateTime(timer.deadline ?? DateTime.now().add(const Duration(minutes: 30)));
-  late bool finish = timer.finish;
+  late _Choice choice = timer.atEnd
+      ? _Choice.end
+      : timer.active
+      ? _Choice.clock
+      : _Choice.duration;
+  late TimeOfDay time = TimeOfDay.fromDateTime(
+    timer.deadline ?? DateTime.now().add(const Duration(minutes: 30)),
+  );
+  late DateTime? original = timer.deadline;
+  late bool finish = timer.finish && !timer.atEnd;
   late bool fade = timer.fade;
   int minutes = 30;
   int? custom;
 
-  DateTime _clock(DateTime now) => nextLocalTime(now, time.hour, time.minute);
+  DateTime _clock(DateTime now) =>
+      original ?? nextLocalTime(now, time.hour, time.minute);
   String get _clockLabel {
     final now = DateTime.now();
     final target = _clock(now);
@@ -78,7 +92,9 @@ class _SleepSheetState extends State<_SleepSheet> {
       final now = DateTime.now();
       final target = choice == _Choice.clock
           ? _clock(now)
-          : now.add(Duration(minutes: choice == _Choice.custom ? custom! : minutes));
+          : now.add(
+              Duration(minutes: choice == _Choice.custom ? custom! : minutes),
+            );
       timer.schedule(target, finish: finish, fade: fade);
     }
     Navigator.pop(context);
@@ -99,6 +115,7 @@ class _SleepSheetState extends State<_SleepSheet> {
     if (!mounted || value == null) return;
     setState(() {
       choice = _Choice.clock;
+      original = null;
       time = value;
     });
   }
@@ -112,46 +129,63 @@ class _SleepSheetState extends State<_SleepSheet> {
       children: [
         ListenableBuilder(
           listenable: timer,
-          builder: (context, _) => !timer.active ? const SizedBox.shrink() : Row(
-            children: [
-              Expanded(child: Text(timer.atEnd ? '曲终后暂停' : '剩余 ${timer.label}', style: const TextStyle(color: lxGreen))),
-              TextButton(
-                onPressed: () {
-                  timer.cancel();
-                  Navigator.pop(context);
-                },
-                child: const Text('取消定时'),
-              ),
-            ],
-          ),
+          builder: (context, _) => !timer.active
+              ? const SizedBox.shrink()
+              : Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        timer.atEnd ? '曲终后暂停' : '剩余 ${timer.label}',
+                        style: const TextStyle(color: lxGreen),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        timer.cancel();
+                        Navigator.pop(context);
+                      },
+                      child: const Text('取消定时'),
+                    ),
+                  ],
+                ),
         ),
-        Wrap(spacing: 6, runSpacing: 4, children: [
-          for (final value in [15, 30, 45, 60, 90])
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            for (final value in [15, 30, 45, 60, 90])
+              ChoiceChip(
+                label: Text('$value 分钟'),
+                showCheckmark: false,
+                selected: choice == _Choice.duration && value == minutes,
+                onSelected: (_) => setState(() {
+                  choice = _Choice.duration;
+                  minutes = value;
+                }),
+              ),
             ChoiceChip(
-              label: Text('$value 分钟'),
+              label: const Text('自定义时长'),
+              selected: choice == _Choice.custom,
               showCheckmark: false,
-              selected: choice == _Choice.duration && value == minutes,
               onSelected: (_) => setState(() {
-                choice = _Choice.duration;
-                minutes = value;
+                if (choice != _Choice.custom) custom = null;
+                choice = _Choice.custom;
               }),
             ),
-          ChoiceChip(
-            label: const Text('自定义时长'),
-            selected: choice == _Choice.custom,
-            showCheckmark: false,
-            onSelected: (_) => setState(() {
-              choice = _Choice.custom;
-              custom = null;
-            }),
-          ),
-        ]),
+          ],
+        ),
         if (choice == _Choice.custom)
           TextField(
             autofocus: true,
             keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
-            decoration: const InputDecoration(hintText: '1–1440', suffixText: '分钟'),
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(4),
+            ],
+            decoration: const InputDecoration(
+              hintText: '1–1440',
+              suffixText: '分钟',
+            ),
             onChanged: (text) => setState(() {
               final value = int.tryParse(text) ?? 0;
               custom = value >= 1 && value <= 1440 ? value : null;
@@ -169,7 +203,9 @@ class _SleepSheetState extends State<_SleepSheet> {
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
           title: const Text('当前歌曲结束后暂停'),
           selected: choice == _Choice.end,
-          trailing: choice == _Choice.end ? const Icon(Icons.check_rounded) : null,
+          trailing: choice == _Choice.end
+              ? const Icon(Icons.check_rounded)
+              : null,
           onTap: () => setState(() => choice = _Choice.end),
         ),
         if (choice != _Choice.end) ...[
@@ -190,7 +226,9 @@ class _SleepSheetState extends State<_SleepSheet> {
         Padding(
           padding: const EdgeInsets.only(bottom: 12, top: 4),
           child: Text(
-            choice == _Choice.end || finish ? '手动切歌后，播完新歌再暂停。' : '暂停或切到后台仍计时，到时立即暂停。',
+            choice == _Choice.end || finish
+                ? '手动切歌后，播完新歌再暂停。'
+                : '暂停或切到后台仍计时，到时立即暂停。',
             style: modalSupportingTextStyle,
           ),
         ),

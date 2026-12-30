@@ -600,6 +600,21 @@ class LxApi {
     return data;
   }
 
+  // Read-only enrichment on recent LXServer; older installations can lack it.
+  Future<Map> singerWorks(Session s, List<Map<String, String>> singers) async {
+    final data = await _requestJson(
+      s.server,
+      '/api/music/singerFingerprints',
+      session: s,
+      method: 'POST',
+      timeout: const Duration(milliseconds: 6500),
+      body: {'singers': singers},
+    );
+    return data is Map && data['fingerprints'] is Map
+        ? data['fingerprints'] as Map
+        : const {};
+  }
+
   Future<Object> writeList(Session s, Map<String, dynamic> data) =>
       _requestJson(
         s.server,

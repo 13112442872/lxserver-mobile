@@ -87,7 +87,9 @@ class EqualFilterRow extends StatelessWidget {
                       ),
                       labelStyle: style,
                       labelPadding: EdgeInsets.zero,
-                      padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 10),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: compact ? 5 : 10,
+                      ),
                       selected: selectedIndex == i,
                       showCheckmark: false,
                       visualDensity: VisualDensity.compact,

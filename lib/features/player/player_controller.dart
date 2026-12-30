@@ -286,23 +286,29 @@ class PlayerController extends ChangeNotifier {
   bool _preparing = false;
   Future<void> _released = Future.value();
   Future<void> _release({AudioTransfer? only}) {
-    return _released = _released.then((_) async {
-      await localMedia?.releasePlayback(only: only);
-    }).catchError((Object _) {});
+    return _released = _released
+        .then((_) async {
+          await localMedia?.releasePlayback(only: only);
+        })
+        .catchError((Object _) {});
   }
 
   AudioPlayer get audio {
     if (_audio != null) return _audio!;
     final player = _audio = createAudio?.call() ?? AudioPlayer();
     if (_volume != 1 || _fading) {
-      unawaited(player.setVolume(_volume * sleepTimer.gain).catchError((Object _) {}));
+      unawaited(
+        player.setVolume(_volume * sleepTimer.gain).catchError((Object _) {}),
+      );
     }
     _subscriptions.add(
       player.playerStateStream.listen((state) {
         if (player != _audio || _needsResume) return;
         playing = state.playing;
         if (state.processingState == ProcessingState.completed &&
-            state.playing && !resolving && !_advancing) {
+            state.playing &&
+            !resolving &&
+            !_advancing) {
           unawaited(_completed());
         }
         notifyListeners();
@@ -325,7 +331,9 @@ class PlayerController extends ChangeNotifier {
     _subscriptions.add(
       player.errorStream.listen((_) {
         // setUrl failures are handled by the fallback loop. Don't flash an error mid-retry.
-        if (player != _audio || loading || _needsResume || current == null) return;
+        if (player != _audio || loading || _needsResume || current == null) {
+          return;
+        }
         final song = current;
         final session = _session;
         if (song != null && session != null && requestedQuality != null) {
@@ -411,7 +419,8 @@ class PlayerController extends ChangeNotifier {
         localFile: (q) =>
             localMedia?.localResource(session, song, q) ?? Future.value(),
         serverCache: (quality) => api.cachedPlayback(session, song, quality),
-        resolveMember: (item,quality,excluded) => api.resolveMember(session,item,quality,excluded),
+        resolveMember: (item, quality, excluded) =>
+            api.resolveMember(session, item, quality, excluded),
         resolveFromSources: (quality, excluded) => api.resolvePlayback(
           session,
           song,
@@ -516,7 +525,8 @@ class PlayerController extends ChangeNotifier {
             localMedia?.localResource(session, song, q) ?? Future.value(),
         localFirst: false,
         serverCache: (quality) => api.cachedPlayback(session, song, quality),
-        resolveMember: (item,quality,excluded) => api.resolveMember(session,item,quality,excluded),
+        resolveMember: (item, quality, excluded) =>
+            api.resolveMember(session, item, quality, excluded),
         resolveFromSources: (quality, excluded) => api.resolvePlayback(
           session,
           song,
@@ -641,10 +651,12 @@ class PlayerController extends ChangeNotifier {
     Duration? initialPosition,
   }) async {
     void check() {
-      if (generation != _generation || (sleepTimer.active && sleepTimer.check())) {
+      if (generation != _generation ||
+          (sleepTimer.active && sleepTimer.check())) {
         throw TransferCancelled();
       }
     }
+
     check();
     if (_audio != null) {
       await _detach();
@@ -705,15 +717,20 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _start(int generation) {
-    if (generation != _generation || (sleepTimer.active && sleepTimer.check())) return;
+    if (generation != _generation ||
+        (sleepTimer.active && sleepTimer.check())) {
+      return;
+    }
     playing = true;
-    unawaited(audio.play().catchError((Object _) {
-      if (generation == _generation && playing) {
-        playing = false;
-        error = '播放失败，请重试';
-        notifyListeners();
-      }
-    }));
+    unawaited(
+      audio.play().catchError((Object _) {
+        if (generation == _generation && playing) {
+          playing = false;
+          error = '播放失败，请重试';
+          notifyListeners();
+        }
+      }),
+    );
   }
 
   Future<void> toggle() async {

@@ -5,6 +5,7 @@ import '../../app/theme.dart';
 import '../../shared/song_art.dart';
 import '../../shared/card_favorite_button.dart';
 import 'entity_widgets.dart';
+import 'entity_merge.dart';
 import 'music_entity.dart';
 
 class ArtistCard extends StatelessWidget {
@@ -18,6 +19,7 @@ class ArtistCard extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller.library,
     builder: (context, _) {
+      final info = entitySummary(entity);
       final saved = controller.library.isEntityFavorite(entity.favorite, true);
       final scaler = MediaQuery.textScalerOf(context);
       return LayoutBuilder(
@@ -64,9 +66,9 @@ class ArtistCard extends StatelessWidget {
                               child: ClipOval(
                                 child: FutureBuilder<String>(
                                   key: ValueKey(entity.key),
-                                  future: controller.artistPortrait(entity),
+                                  future: controller.artistPortrait(info),
                                   builder: (context, snapshot) => SongArt(
-                                    url: snapshot.data ?? entity.image,
+                                    url: snapshot.data ?? info.image,
                                     size: size - 6,
                                     borderRadius: 0,
                                     placeholderIcon:
@@ -101,7 +103,7 @@ class ArtistCard extends StatelessWidget {
                           SizedBox(
                             height: scaler.scale(16.8),
                             child: Text(
-                              entity.alias,
+                              info.alias,
                               textAlign: TextAlign.center,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -118,8 +120,8 @@ class ArtistCard extends StatelessWidget {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                EntityBadge(source: entity.source),
-                                if (entity.number('albumSize') != null) ...[
+                                entitySourceBadge(context, controller, entity),
+                                if (info.number('albumSize') != null) ...[
                                   const SizedBox(width: 7),
                                   Flexible(
                                     child: Container(
@@ -135,7 +137,7 @@ class ArtistCard extends StatelessWidget {
                                         ),
                                       ),
                                       child: Text(
-                                        '${entity.number('albumSize')} 专辑',
+                                        '${info.number('albumSize')} 专辑',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(

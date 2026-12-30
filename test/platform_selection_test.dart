@@ -32,67 +32,76 @@ void main() {
     ),
   );
 
-  test('Platform choices restore by stable identity without querying a label count', () async {
-    final c = controller();
-    await c.restore();
-    c.session = Session(
-      Uri.parse('https://example.test'),
-      'fixture',
-      'fixture-token',
-    );
-    await c.changeSource(MusicSource.wy);
-    await c.selectDiscoverySource(MusicSource.tx);
-    final restored = controller();
-    await restored.restore();
-    expect(restored.aggregate, false);
-    expect(restored.source, MusicSource.wy);
-    expect(restored.discovery.source, MusicSource.tx);
-    expect(restored.discovery.aggregate, false);
-    await c.selectDiscoverySource(MusicSource.tx);
-    await c.selectAggregate();
-    final all = controller();
-    await all.restore();
-    expect(all.aggregate, true);
-    expect(all.discovery.aggregate, true);
-    c.dispose();
-    restored.dispose();
-    all.dispose();
-  });
-
-  test('Missing, corrupt and obsolete preferences fall back without breaking startup', () async {
-    for (final value in [
-      '',
-      '{bad json',
-      '{"search":"removed","discovery":"removed"}',
-    ]) {
-      FlutterSecureStorage.setMockInitialValues({
-        'lx.platformSelection': value,
-      });
+  test(
+    'Platform choices restore by stable identity without querying a label count',
+    () async {
       final c = controller();
       await c.restore();
-      expect(c.aggregate, true);
-      expect(c.source, MusicSource.wy);
-      expect(c.discovery.source, MusicSource.wy);
-      expect(c.authError, isNull);
+      c.session = Session(
+        Uri.parse('https://example.test'),
+        'fixture',
+        'fixture-token',
+      );
+      await c.changeSource(MusicSource.wy);
+      await c.selectDiscoverySource(MusicSource.tx);
+      final restored = controller();
+      await restored.restore();
+      expect(restored.aggregate, false);
+      expect(restored.source, MusicSource.wy);
+      expect(restored.discovery.source, MusicSource.tx);
+      expect(restored.discovery.aggregate, false);
+      await c.selectDiscoverySource(MusicSource.tx);
+      await c.selectAggregate();
+      final all = controller();
+      await all.restore();
+      expect(all.aggregate, true);
+      expect(all.discovery.aggregate, true);
       c.dispose();
-    }
-  });
+      restored.dispose();
+      all.dispose();
+    },
+  );
 
-  test('Availability changes clear an unavailable search filter and retain valid platforms', () async {
-    final c = controller();
-    await c.restore();
-    c.session = Session(
-      Uri.parse('https://example.test'),
-      'fixture',
-      'fixture-token',
-    );
-    await c.changeSource(MusicSource.wy);
-    await c.refreshSources();
-    expect(c.availableSources, [MusicSource.tx]);
-    expect(c.aggregate, true);
-    expect(c.discovery.aggregate, true);
-    c.dispose();
-  });
+  test(
+    'Missing, corrupt and obsolete preferences fall back without breaking startup',
+    () async {
+      for (final value in [
+        '',
+        '{bad json',
+        '{"search":"removed","discovery":"removed"}',
+      ]) {
+        FlutterSecureStorage.setMockInitialValues({
+          'lx.platformSelection': value,
+        });
+        final c = controller();
+        await c.restore();
+        expect(c.aggregate, true);
+        expect(c.source, MusicSource.wy);
+        expect(c.discovery.source, MusicSource.wy);
+        expect(c.authError, isNull);
+        c.dispose();
+      }
+    },
+  );
+
+  test(
+    'Availability changes clear an unavailable search filter and retain valid platforms',
+    () async {
+      final c = controller();
+      await c.restore();
+      c.session = Session(
+        Uri.parse('https://example.test'),
+        'fixture',
+        'fixture-token',
+      );
+      await c.changeSource(MusicSource.wy);
+      await c.refreshSources();
+      expect(c.availableSources, [MusicSource.tx]);
+      expect(c.aggregate, true);
+      expect(c.discovery.aggregate, true);
+      c.dispose();
+    },
+  );
 
   testWidgets(
     'Search uses explicit aggregate tab and both rows omit extra action buttons',

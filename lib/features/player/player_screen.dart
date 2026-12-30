@@ -324,8 +324,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 IconButton(
                                   tooltip: '上一首',
                                   iconSize: 36,
-                                  onPressed:
-                                      player.canPrevious
+                                  onPressed: player.canPrevious
                                       ? player.previous
                                       : null,
                                   icon: const PlaybackGlyph(

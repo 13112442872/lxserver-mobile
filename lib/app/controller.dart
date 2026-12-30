@@ -846,10 +846,10 @@ class AppController extends ChangeNotifier {
             active,
             reloadResults: reloadResults,
           );
-          if (version != _capabilityVersion) return;
         }
-        notifyListeners();
-        if (reloadResults &&
+        if (version == _capabilityVersion) notifyListeners();
+        if (version == _capabilityVersion &&
+            reloadResults &&
             entitySearch.kind == SearchKind.song &&
             keyword.isNotEmpty) {
           unawaited(search(keyword));
@@ -978,7 +978,9 @@ class AppController extends ChangeNotifier {
               songs = aggregate
                   ? mergeSongs(previous, received, keyword, mergePriority)
                   : _searchWindow.all;
-              hasMore = _more.any((p) => !sourceFailures.containsKey(p));
+              hasMore = !aggregate
+                  ? _more.isNotEmpty
+                  : _more.any((p) => !sourceFailures.containsKey(p));
               searchError = sourceFailures.isEmpty
                   ? null
                   : '暂时无法搜索：${sourceFailures.keys.map((s) => s.label).join('、')}。可重试其他结果不受影响。';

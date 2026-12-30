@@ -50,10 +50,13 @@ class SongMetadata extends StatelessWidget {
               advertised?.label;
     final cached = controller.localMedia.badge(song);
     final badges = <Widget>[
-      sourceBadge ?? MusicBadge(
-        song.sourceLabel,
-        tone: song.isOnline ? MusicBadge.source(song.source) : BadgeTone.gray,
-      ),
+      sourceBadge ??
+          MusicBadge(
+            song.sourceLabel,
+            tone: song.isOnline
+                ? MusicBadge.source(song.source)
+                : BadgeTone.gray,
+          ),
       if (quality != null)
         Tooltip(
           message: option == null

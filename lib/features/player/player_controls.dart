@@ -244,7 +244,9 @@ class PlayButton extends StatelessWidget {
   final bool large;
   @override
   Widget build(BuildContext context) => IconButton.filled(
-    tooltip: player.loading ? '取消加载' : player.error != null
+    tooltip: player.loading
+        ? '取消加载'
+        : player.error != null
         ? '重试播放'
         : player.playing
         ? '暂停'
@@ -262,7 +264,10 @@ class PlayButton extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                const CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                const CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
                 Icon(Icons.close_rounded, size: large ? 28 : 18),
               ],
             ),
