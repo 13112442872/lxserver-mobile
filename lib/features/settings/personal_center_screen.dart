@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'notification_access.dart';
 import '../../app/browse_navigation.dart';
 
 import 'package:flutter/material.dart';
@@ -392,6 +394,7 @@ class PersonalCenterScreen extends StatelessWidget {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => showMergePriority(context, controller),
                   ),
+                  if (Platform.isAndroid) const NotificationSettingsTile(),
                 ],
               ),
             ),
