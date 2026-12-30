@@ -83,9 +83,8 @@ void main() {
             );
           }),
         );
-        final song = track(
-          MusicSource.tx,
-        ).withAlternates([track(MusicSource.wy)]);
+        final song = track(MusicSource.tx)
+            .withAlternates([track(MusicSource.wy)]);
         final result = await loadWithQualityFallback(
           song: song,
           preference: 'flac',

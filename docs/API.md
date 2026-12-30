@@ -278,3 +278,7 @@ QQ 评论 SDK 的 getSongId 优先直接使用 songId，否则用 songmid 查询
 酷狗 `src/modules/utils/musicSdk/kg/songList.js:getListDetail` 将纯数字交给 getUserListDetailByCode；普通分享 URL 交给 getUserListDetail，`id_` 前缀为内部 special ID。网页提示不支持用歌单 ID 或概念版链接打开。基线 changelog 虽记载 #483 酷狗码导入修复，不代表所有链接均可用，也不能证明用户部署的具体失败原因。需要失败链接类型、错误及部署 commit 进一步核实；本次仅源码核对和 Mock 验证，未修改服务端。
 
 2026-11-17 酷狗分享只读排查：使用用户提供的酷狗码与普通版 `m.kugou.com/songlist/gcid_…/` 链接，在本机用 Node fetch 按固定基线的方法与签名参数请求公开酷狗接口（未运行完整 LXServer request 适配层，未请求用户部署，未持久化个人输入/响应）。码的 `/command/` 与链接的 `/v1/songlist/batch_decode` 均 HTTP 200、业务码 0；后续 `/api/v5/special/info_v2` 同样成功；两路最终在 `/api/v5/special/song_v2` 收到 HTTP 200、业务码 20028。因此已定位本机直连时的失败阶段为歌曲列表获取，不能归因于输入格式或 gcid 解码失败；20028 的具体含义及部署侧是否同因仍待确认。基线 createHttpFetch 对非零业务码重试，最终可能只暴露 try max num，丢失原始错误。客户端不绕过服务端直接读取酷狗，不修改上游参考检出。
+
+## R032 聚合搜索（个人构建）
+
+保持既有基线接口与每源 20 条请求；参考 XCQ0607/lxserver 7d41097 的 public/music/js/library 下 paged_music_search.js、song_merge.js、entity_merge.js。只移植现有平台范围；名称做常见全角字符和标点处理，并非完整 Unicode NFKC。遇到同平台重名歌手，可选 POST /api/music/singerFingerprints，body 为 singers 数组（source、id，最多 80），返回 fingerprints 按 source:id 映射歌曲和专辑名。仅为新服务端可选增强，旧部署超时或不支持则回退元数据，不更改上游基线。实际部署版本未知。

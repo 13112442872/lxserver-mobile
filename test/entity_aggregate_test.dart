@@ -104,70 +104,67 @@ void main() {
     },
   );
 
-  test(
-    'Aggregate retries only a failed cursor; changing kind restores independent choices',
-    () async {
-      final calls = <String>[];
-      var failTx = true;
-      var allowed = [wy, tx, MusicSource.kw];
-      final api = LxApi(
-        client: MockClient((r) async {
-          final q = r.url.queryParameters;
-          calls.add('${q['source']}:${q['type']}:${q['page']}:${q['limit']}');
-          if (q['source'] == 'tx' && failTx) return http.Response('{}', 500);
-          return response({
-            'list': [
-              {'id': q['page'], 'name': 'Artist ${q['page']}'},
-            ],
-            'total': 2,
-          });
-        }),
-      );
-      EntitySearchController build() => EntitySearchController(
-        api,
-        () {},
-        availableSources: () => allowed,
-        mergePriority: () => [tx, wy],
-      );
-      final c = build();
-      addTearDown(c.dispose);
-      await c.selectKind(session, SearchKind.artist, 'Artist');
-      expect(c.aggregate, isTrue);
-      expect(calls, unorderedEquals(['wy:singer:1:20', 'tx:singer:1:20']));
-      expect(c.items.single.key, 'wy:1');
-      expect(c.failedSources, [tx]);
-      await c.search(session, c.keyword, more: true);
-      expect(calls.last, 'wy:singer:2:20');
-      expect(c.hasMore, isFalse);
-      final d = build()..restoreSnapshot(c.snapshot());
-      addTearDown(d.dispose);
-      expect(d.failedSources, [tx]);
-      failTx = false;
-      await d.retrySearchSource(session, tx);
-      expect(calls.length, 4);
-      expect(calls.last, 'tx:singer:1:20');
-      expect(d.items.first.alternates.single.key, 'wy:1');
-      await d.search(session, d.keyword, more: true);
-      expect(calls.last, 'tx:singer:2:20');
-      expect(d.items, hasLength(2));
-      expect(d.hasMore, isFalse);
-      await d.select(session, SearchKind.artist, tx, '');
-      await d.selectKind(session, SearchKind.album, '');
-      expect(d.aggregate, isTrue);
-      await d.select(session, SearchKind.album, wy, '');
-      await d.selectKind(session, SearchKind.song, '');
-      c.restoreSnapshot(d.snapshot());
-      await c.selectKind(session, SearchKind.artist, '');
-      expect(c.aggregate, isFalse);
-      expect(c.source, tx);
-      allowed = [wy];
-      await c.refreshSources(session, reloadResults: false);
-      expect(c.aggregate, isTrue);
-      await c.selectKind(session, SearchKind.album, '');
-      expect(c.aggregate, isFalse);
-      expect(c.source, wy);
-    },
-  );
+  test('Aggregate retries only a failed cursor; changing kind restores independent choices', () async {
+    final calls = <String>[];
+    var failTx = true;
+    var allowed = [wy, tx, MusicSource.kw];
+    final api = LxApi(
+      client: MockClient((r) async {
+        final q = r.url.queryParameters;
+        calls.add('${q['source']}:${q['type']}:${q['page']}:${q['limit']}');
+        if (q['source'] == 'tx' && failTx) return http.Response('{}', 500);
+        return response({
+          'list': [
+            {'id': q['page'], 'name': 'Artist ${q['page']}'},
+          ],
+          'total': 2,
+        });
+      }),
+    );
+    EntitySearchController build() => EntitySearchController(
+      api,
+      () {},
+      availableSources: () => allowed,
+      mergePriority: () => [tx, wy],
+    );
+    final c = build();
+    addTearDown(c.dispose);
+    await c.selectKind(session, SearchKind.artist, 'Artist');
+    expect(c.aggregate, isTrue);
+    expect(calls, unorderedEquals(['wy:singer:1:20', 'tx:singer:1:20']));
+    expect(c.items.single.key, 'wy:1');
+    expect(c.failedSources, [tx]);
+    await c.search(session, c.keyword, more: true);
+    expect(calls.last, 'wy:singer:2:20');
+    expect(c.hasMore, isFalse);
+    final d = build()..restoreSnapshot(c.snapshot());
+    addTearDown(d.dispose);
+    expect(d.failedSources, [tx]);
+    failTx = false;
+    await d.retrySearchSource(session, tx);
+    expect(calls.length, 4);
+    expect(calls.last, 'tx:singer:1:20');
+    expect(d.items.first.alternates.single.key, 'wy:1');
+    await d.search(session, d.keyword, more: true);
+    expect(calls.last, 'tx:singer:2:20');
+    expect(d.items, hasLength(2));
+    expect(d.hasMore, isFalse);
+    await d.select(session, SearchKind.artist, tx, '');
+    await d.selectKind(session, SearchKind.album, '');
+    expect(d.aggregate, isTrue);
+    await d.select(session, SearchKind.album, wy, '');
+    await d.selectKind(session, SearchKind.song, '');
+    c.restoreSnapshot(d.snapshot());
+    await c.selectKind(session, SearchKind.artist, '');
+    expect(c.aggregate, isFalse);
+    expect(c.source, tx);
+    allowed = [wy];
+    await c.refreshSources(session, reloadResults: false);
+    expect(c.aggregate, isTrue);
+    await c.selectKind(session, SearchKind.album, '');
+    expect(c.aggregate, isFalse);
+    expect(c.source, wy);
+  });
 
   testWidgets(
     'Aggregate album opens chosen member without touching favorite or page mode',
