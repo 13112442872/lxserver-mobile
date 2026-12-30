@@ -57,6 +57,26 @@ void main() {
         singer(tx, 'c', '同名'),
       ];
       expect(mergeEntities(names, '同名', [wy, tx]), hasLength(3));
+      expect(homonymTargets(names), hasLength(3));
+      final verified = mergeEntities(
+        names,
+        '同名',
+        [wy, tx],
+        works: {
+          'wy:2': {
+            'songs': ['A'],
+          },
+          'wy:3': {
+            'songs': ['B'],
+          },
+          'tx:c': {
+            'songs': ['B'],
+          },
+        },
+      );
+      expect(verified, hasLength(2));
+      expect(verified.first.id, '3');
+      expect(verified.first.alternates.single.id, 'c');
     },
   );
 

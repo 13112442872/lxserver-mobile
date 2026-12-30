@@ -108,12 +108,13 @@ String _normalize(Object? text) => _fold(text).trim().replaceAll(_spaces, ' ');
 String _title(Song song) =>
     _fold(song.raw['name']).replaceAll(_punctuation, '');
 
-Set<String> _artists(Song song) => _fold(song.raw['singer'])
-    .replaceAll(_alias, ' ')
-    .split(_separator)
-    .map((part) => part.replaceAll(_punctuation, ''))
-    .where((part) => part.isNotEmpty)
-    .toSet();
+Set<String> _artists(Song song) =>
+    _fold(song.raw['singer'])
+        .replaceAll(_alias, ' ')
+        .split(_separator)
+        .map((part) => part.replaceAll(_punctuation, ''))
+        .where((part) => part.isNotEmpty)
+        .toSet();
 
 double _seconds(String interval) {
   final parts = interval.split(':');

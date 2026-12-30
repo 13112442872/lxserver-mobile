@@ -129,6 +129,23 @@ void main() {
     expect(nextLocalTime(now, 0, 5), DateTime(2027, 1, 1, 0, 5));
   });
 
+  test('手选平台不改队列；播放下一首再返回使用默认平台', () async {
+    final item = _songs[0].withAlternates([
+      Song({'songmid': 'txA', 'name': 'a'}, MusicSource.tx),
+    ]);
+    await player.play(
+      _session,
+      item.preferSource(MusicSource.tx),
+      queueEntry: item,
+      songs: [item, _songs[1]],
+    );
+    expect(player.current?.source, MusicSource.tx);
+    expect(player.queue.first.source, MusicSource.wy);
+    await player.next();
+    await player.previous();
+    expect(player.current?.source, MusicSource.wy);
+  });
+
   test('连续切歌：旧解析和解码晚到，不发声、不改写错误', () async {
     final gate = api.waiting[_songs.first] = Completer<void>();
     final first = player.play(_session, _songs.first, songs: _songs);

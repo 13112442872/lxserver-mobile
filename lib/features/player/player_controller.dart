@@ -137,6 +137,7 @@ class PlayerController extends ChangeNotifier {
         );
   void restorePlayback(Session session, PlaybackSnapshot state) {
     if (state.scope != PlaybackSnapshot.scopeFor(session)) return;
+    _oneTimeSource = null;
     _session = session;
     _queue
       ..clear()
@@ -164,8 +165,10 @@ class PlayerController extends ChangeNotifier {
   bool get canNext => nextQueueIndex(mode, index, _queue.length) != null;
   bool get canPrevious =>
       index > 0 || (mode != PlaybackMode.order && _queue.isNotEmpty);
-  Song? get current =>
-      index >= 0 && index < _queue.length ? _queue[index] : null;
+  Song? _oneTimeSource;
+  Song? get current => index >= 0 && index < _queue.length
+      ? _oneTimeSource ?? _queue[index]
+      : null;
   Session? _session;
   bool resolving = false;
   bool playing = false;
@@ -351,6 +354,7 @@ class PlayerController extends ChangeNotifier {
     Session session,
     Song song, {
     List<Song>? songs,
+    Song? queueEntry,
     String? quality,
     Duration? resumePosition,
   }) async {
@@ -373,9 +377,11 @@ class PlayerController extends ChangeNotifier {
         ..clear()
         ..addAll(songs);
     }
-    index = _queue.indexWhere((s) => s.id == song.id);
+    final entry = queueEntry ?? song;
+    index = _queue.indexWhere((s) => s.id == entry.id);
+    _oneTimeSource = queueEntry == null ? null : song;
     if (index < 0) {
-      _queue.add(song);
+      _queue.add(entry);
       index = _queue.length - 1;
     }
     final generation = ++_generation;
@@ -685,7 +691,12 @@ class PlayerController extends ChangeNotifier {
       if (!_preparing) {
         _preparing = true;
         try {
-          transfer = await localMedia?.prepareCache(session, song, r);
+          transfer = await localMedia?.prepareCache(
+            session,
+            song,
+            r,
+            current: () => generation == _generation,
+          );
           check();
         } finally {
           _preparing = false;
@@ -742,6 +753,7 @@ class PlayerController extends ChangeNotifier {
         _session!,
         current!,
         quality: requestedQuality,
+        queueEntry: _oneTimeSource == null ? null : _queue[index],
         resumePosition: position,
       );
       return;
@@ -857,6 +869,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> remove(int value) async {
     if (value < 0 || value >= _queue.length) return;
+    if (sleepTimer.active && sleepTimer.check()) return;
     final wasCurrent = value == index;
     _queue.removeAt(value);
     if (wasCurrent) {
@@ -898,6 +911,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> reset() async {
     _needsResume = false;
     ++_generation;
+    _oneTimeSource = null;
     cache.clear();
     ++_lyricVersion;
     lyrics = const Lyrics([], '');

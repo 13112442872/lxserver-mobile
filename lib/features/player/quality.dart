@@ -177,6 +177,11 @@ class QualityPolicy {
         hasCompleteMetadata(song) &&
         song.alternates.every(hasCompleteMetadata)) {
       known.addAll(song.alternates.expand(advertised));
+      if (song.alternates.isNotEmpty &&
+          const {'hires', 'flac24bit'}.contains(first) &&
+          (known.contains('hires') || known.contains('flac24bit'))) {
+        known.add(first);
+      }
       return candidates.where(known.contains).toList();
     }
     return candidates;
@@ -336,9 +341,7 @@ Future<PlaybackResource?> loadWithQualityFallback({
   }
 
   final grouped = resolveMember != null && song.alternates.isNotEmpty;
-  final remembered = grouped
-      ? null
-      : cache?.successful(scope, song, preference: preference);
+  final remembered = cache?.successful(scope, song, preference: preference);
   final supported = QualityPolicy.selectable(song).map((q) => q.id).toSet();
   final working = remembered != null && supported.contains(remembered)
       ? remembered
@@ -390,9 +393,18 @@ Future<PlaybackResource?> loadWithQualityFallback({
         throw const ApiFailure('播放准备超时，请重试', kind: FailureKind.network);
       }
       final item = member.withAlternates([]);
+      final advertised = QualityPolicy.advertised(item);
+      final alias = quality == 'hires'
+          ? 'flac24bit'
+          : quality == 'flac24bit'
+          ? 'hires'
+          : quality;
+      final target = !advertised.contains(quality) && advertised.contains(alias)
+          ? alias
+          : quality;
       if (!QualityPolicy.selectable(item).any((q) => q.id == quality)) continue;
       try {
-        final candidate = await resolveMember!(item, quality, const []).timeout(
+        final candidate = await resolveMember!(item, target, const []).timeout(
           remaining < const Duration(seconds: 6)
               ? remaining
               : const Duration(seconds: 6),
@@ -409,6 +421,7 @@ Future<PlaybackResource?> loadWithQualityFallback({
         if (e is ApiFailure &&
             (e.unauthorized ||
                 e.kind == FailureKind.permission ||
+                e.kind == FailureKind.server ||
                 e.kind == FailureKind.rateLimited ||
                 e.kind == FailureKind.storage)) {
           rethrow;

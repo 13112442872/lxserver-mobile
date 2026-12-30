@@ -513,8 +513,9 @@ class LocalMediaController extends ChangeNotifier {
   Future<AudioTransfer?> prepareCache(
     Session s,
     Song song,
-    PlaybackResource r,
-  ) async {
+    PlaybackResource r, {
+    bool Function()? current,
+  }) async {
     await initialize();
     if (_root == null ||
         cacheLimitMb == 0 ||
@@ -541,7 +542,15 @@ class LocalMediaController extends ChangeNotifier {
       await transfer.cancel(removeComplete: true);
       throw TransferCancelled();
     }
+    if (current?.call() == false) {
+      await transfer.cancel(removeComplete: true);
+      throw TransferCancelled();
+    }
     await _trim(required: transfer.total!);
+    if (current?.call() == false) {
+      await transfer.cancel(removeComplete: true);
+      throw TransferCancelled();
+    }
     if (cacheBytes + transfer.total! > cacheLimitMb * 1024 * 1024) {
       await transfer.cancel(removeComplete: true);
       return null;

@@ -49,12 +49,13 @@ class SongMetadata extends StatelessWidget {
         : (remembered?.id == 'master' ? 'Master' : remembered?.label) ??
               advertised?.label;
     final cached = controller.localMedia.badge(song);
+    final actual = showCurrentQuality ? controller.player.audioPlatform : null;
     final badges = <Widget>[
       sourceBadge ??
           MusicBadge(
-            song.sourceLabel,
+            actual?.label ?? song.sourceLabel,
             tone: song.isOnline
-                ? MusicBadge.source(song.source)
+                ? MusicBadge.source(actual ?? song.source)
                 : BadgeTone.gray,
           ),
       if (quality != null)

@@ -57,9 +57,8 @@ Future<void> toggleEntity(
       desired,
     );
     if (context.mounted && c.session == session) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(desired ? '已收藏' : '已取消收藏')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(desired ? '已收藏' : '已取消收藏')));
     }
   } catch (e) {
     if (context.mounted && c.session == session) {
