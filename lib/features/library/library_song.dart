@@ -3,7 +3,7 @@ import '../../core/lx_api.dart';
 /// Align saved identities/meta with the v2.2.0 web formatSongToLxMusicStandard.
 /// Preserve extra fields so parsing-specific information is not discarded.
 Map<String, dynamic> librarySong(Song song) {
-  final raw = song.raw;
+  final raw = song.primaryData;
   final meta = raw['meta'] is Map
       ? Map<String, dynamic>.from(raw['meta'] as Map)
       : <String, dynamic>{};

@@ -79,7 +79,7 @@ class QualityPolicy {
     Song song, {
     Iterable<String> verified = const [],
   }) {
-    final known = advertised(song)..addAll(verified);
+    final known = advertised(song)..addAll(verified)..addAll(song.alternates.expand(advertised));
     final explicit = song.raw['quality'] ?? song.raw['type'];
     if (explicit is String) known.add(explicit);
     return selectable(song).where((q) => known.contains(q.id)).toList();
@@ -171,7 +171,8 @@ class QualityPolicy {
     };
     final candidates = [first, ...lower.where(available.contains)];
     final known = advertised(song);
-    if (respectMetadata && hasCompleteMetadata(song)) {
+    if (respectMetadata && hasCompleteMetadata(song) && song.alternates.every(hasCompleteMetadata)) {
+      known.addAll(song.alternates.expand(advertised));
       return candidates.where(known.contains).toList();
     }
     return candidates;
@@ -254,7 +255,7 @@ class QualityPolicy {
   }
 
   static List<AudioQuality> selectable(Song song) {
-    final ids = {...?_platforms[song.source], ...advertised(song)};
+    final ids = {for(final member in [song,...song.alternates]) ...{...?_platforms[member.source], ...advertised(member)}};
     return AudioQuality.values.where((v) => ids.contains(v.id)).toList();
   }
 
@@ -296,6 +297,7 @@ Future<PlaybackResource?> loadWithQualityFallback({
   Iterable<String> preferredLocalQualities = const [],
   bool recoverPlaybackConnection = false,
   Future<PlaybackResource> Function(String, List<String>)? resolveFromSources,
+  Future<PlaybackResource> Function(Song,String,List<String>)? resolveMember,
   Duration recoveryBudget = const Duration(seconds: 30),
   int maxResolutions = 4,
 }) async {
@@ -324,7 +326,8 @@ Future<PlaybackResource?> loadWithQualityFallback({
     }
   }
 
-  final remembered = cache?.successful(scope, song, preference: preference);
+  final grouped=resolveMember!=null && song.alternates.isNotEmpty;
+  final remembered = grouped ? null : cache?.successful(scope, song, preference: preference);
   final supported = QualityPolicy.selectable(song).map((q) => q.id).toSet();
   final working = remembered != null && supported.contains(remembered)
       ? remembered
@@ -366,6 +369,35 @@ Future<PlaybackResource?> loadWithQualityFallback({
     return null;
   }
 
+  // Each quality tier must exhaust matching recordings before the next one.
+  // Do not share failed provider IDs between platforms, nor retry auth errors.
+  Future<PlaybackResource?> tryGroup(String quality) async {
+    for(final member in [song,...song.alternates]) {
+      if(!isCurrent()) return null;
+      final remaining = recoveryBudget - watch.elapsed;
+      if(remaining<=Duration.zero) throw const ApiFailure('播放准备超时，请重试',kind:FailureKind.network);
+      final item=member.withAlternates([]);
+      if(!QualityPolicy.selectable(item).any((q)=>q.id==quality)) continue;
+      try {
+        final candidate = await resolveMember!(item, quality, const []).timeout(
+          remaining < const Duration(seconds:6) ? remaining : const Duration(seconds:6),
+          onTimeout:()=>throw const ApiFailure('平台解析超时'),
+        );
+        if(!isCurrent()) return null;
+        validate(candidate);
+        await load(candidate);
+        if(!isCurrent()) return null;
+        cache?.success(scope,song,candidate,preference:preference);
+        return candidate;
+      } catch(e) {
+        if(!isCurrent()) return null;
+        if(e is ApiFailure && (e.unauthorized || e.kind==FailureKind.permission || e.kind==FailureKind.rateLimited || e.kind==FailureKind.storage)) rethrow;
+        failure=e;
+      }
+    }
+    return null;
+  }
+
   for (final quality in preferredLocalQualities) {
     if (!isCurrent()) return null;
     final local = await tryLocal(quality, remember: false);
@@ -391,6 +423,7 @@ Future<PlaybackResource?> loadWithQualityFallback({
         final local = await tryLocal(quality);
         if (local != null) return local;
       }
+      if(!isCurrent()) return null;
       var resource = cache?.resource(scope, song, quality);
       if (resource?.localFile == true) {
         // The local file lookup above is authoritative after cache clearing/deletion.
@@ -433,6 +466,11 @@ Future<PlaybackResource?> loadWithQualityFallback({
             cache?.invalidateUrl(scope, song, quality);
           }
         }
+      }
+      if(grouped) {
+        final result=await tryGroup(quality);
+        if(result!=null || !isCurrent()) return result;
+        continue;
       }
       if (cache?.failed(scope, song, quality) == true && !onlineUnavailable) {
         continue;
